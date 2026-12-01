@@ -537,7 +537,7 @@ test('the engine\'s agent status wins over the card', async ($, on) => {
   engine(on)
   on('clock.now', () => ({ value: 0 }))
   on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'a1' }))
-  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Mod lesen', type: 'Explore', status: 'waiting' }] }))
+  on('agent.list', () => ({ value: [{ id: 'a1', description: 'Mod lesen', type: 'Explore', status: 'waiting' }] as never }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.agent.spawn({ ...SPAWN, tool_use_id: 't1' })
@@ -909,7 +909,7 @@ test('a reload settles calls, checks and subagents nobody will report back', asy
   mock.clock(on)
   engine(on)
   on('agent.spawn', () => ({ model: 'claude-haiku-5-5', agentId: 'a1' }))
-  let listed: AgentInfo[] = [{ id: 'a1', description: 'Mod lesen', type: 'Explore', status: 'running' }]
+  let listed: AgentInfo[] = [{ id: 'a1', description: 'Mod lesen', type: 'Explore', status: 'running' }] as never
   on('agent.list', () => ({ value: listed }))
   // The call never reports back: the module reloads while it runs.
   on('tool.call', () => new Promise(() => {}))
