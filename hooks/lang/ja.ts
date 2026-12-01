@@ -358,7 +358,7 @@ export const ja: Strings = {
     reread: '再読込',
     editedOften: '編集',
     modelSwitches: n => `モデルまたは effort の変更 ${n} 回`,
-    tag: { tests: 'テスト', slow: '遅延', silent: '無言', loop: 'ループ', context: '文脈', big: '大', reread: '再読', churn: '手戻り', wait: '待機', cache: 'キャッシュ', switches: '切替', sink: '時間', mcp: 'MCP', size: 'サイズ', pace: 'ペース', cold: '冷キャッシュ', peak: 'ピーク', docs: 'ドキュメント', fresh: '新タスク', redo: 'やり直し', model: 'モデル', base: 'ベース', secret: '秘密' },
+    tag: { tests: 'テスト', slow: '遅延', silent: '無言', loop: 'ループ', context: '文脈', big: '大', reread: '再読', churn: '手戻り', wait: '待機', cache: 'キャッシュ', switches: '切替', sink: '時間', mcp: 'MCP', size: 'サイズ', pace: 'ペース', cold: '冷キャッシュ', peak: 'ピーク', docs: 'ドキュメント', fresh: '新タスク', redo: 'やり直し', model: 'モデル', base: 'ベース', secret: '秘密', cost: 'コスト' },
     slow: (tool, what, d, usual) => `${tool} ${what} 実行中 ${d}${usual ? ` · 通常 ${usual}` : ''}`,
     silent: (type, d, tools) => `${type} が ${d} 無言 · これまで ${tools} ツール`,
     loop: (n, what) => `${n} 回連続で失敗：${what}`,
@@ -383,6 +383,7 @@ export const ja: Strings = {
     promptSize: (path, kb, limit, tokensK) =>
       `${path} は ${kb} KB で、目安の ${limit} バイト（約 ${tokensK}k トークン。サイズの目安で、正確なトークン数ではない）を超えている。\n\n別々の責務を含むなら、その責務に沿って分割し、各部分の間のインターフェースを明確に保つこと。数字を下回るためだけに恣意的に分割したり、不要な抽象化を加えたりしないこと。まとまった一つの単位なら、そう述べてそのままにすること。`,
     promptChurn: (file, n) => `${file} が ${n} 回編集された。一歩引いて：このファイルの目的は何で、やり方は収束しているか？`,
+    spend: (usd, cap) => `セッションのコスト ${usd} が設定した ${cap} のアラートを超えました`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `${win} 枠 ${pct}% · ${mins} 分で +${rise} · 約 ${fullIn} で上限、リセットまで ${resetIn}`,
     cold: (idle, k) => `プロンプトキャッシュ期限切れ · ${idle} 放置 · 次のプロンプトで ≈${k} トークンを再書き込み · 先に /compact`,
     peak: until => `${until} までピーク時間帯 · この時間帯は上限に早く達する可能性があります`,

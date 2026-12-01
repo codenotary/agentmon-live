@@ -208,6 +208,8 @@ export type FocusInput = {
   window: number
   // The main context's size now, when known.
   tokens?: number
+  // The session's cost so far, where the harness reports one.
+  usd?: number
   now: number
   // What past sessions say (learn.ts); a context plan from it replaces the plain context warning.
   learned?: readonly Insight[]
@@ -218,7 +220,7 @@ export type FocusInput = {
 }
 
 // Everything worth a look, most important first. Pure: the pane draws it, the tests read it.
-export function focusList({ ins, doing, agents, percent, window, tokens, now, learned = [], base, edited = [], testReview, leaks = [] }: FocusInput): Insight[] {
+export function focusList({ ins, doing, agents, percent, window, tokens, usd, now, learned = [], base, edited = [], testReview, leaks = [] }: FocusInput): Insight[] {
   const t = cfg.t.ins
   const out: Insight[] = [...learned]
 
@@ -374,6 +376,11 @@ export function focusList({ ins, doing, agents, percent, window, tokens, now, le
 
   if (ins.mcpTokens && window > 0 && ins.mcpTokens / window >= MCP_SHARE) {
     out.push({ key: 'mcp', score: 25, isGlobal: true, tag: t.tag.mcp, color: 'blue', text: t.mcp(kilo(ins.mcpTokens), Math.round((ins.mcpTokens / window) * 100)) })
+  }
+
+  // Raised again at each further multiple, so one dismissed at $10 is back at $20.
+  if (cfg.costAlert > 0 && usd !== undefined && usd >= cfg.costAlert) {
+    out.push({ key: `spend:${Math.floor(usd / cfg.costAlert)}`, score: 60, tag: t.tag.cost, color: 'yellow', text: t.spend(`$${usd.toFixed(2)}`, `$${cfg.costAlert.toFixed(2)}`) })
   }
 
   // A plan window filling faster than it resets.

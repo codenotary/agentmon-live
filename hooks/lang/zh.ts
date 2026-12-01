@@ -357,7 +357,7 @@ export const zh: Strings = {
     reread: '重复读取',
     editedOften: '编辑',
     modelSwitches: n => `模型或强度切换 ${n} 次`,
-    tag: { tests: '测试', slow: '慢', silent: '静默', loop: '循环', context: '上下文', big: '大', reread: '重读', churn: '反复', wait: '等待', cache: '缓存', switches: '切换', sink: '耗时', mcp: 'MCP', size: '大小', pace: '速度', cold: '冷缓存', peak: '高峰', docs: '文档', fresh: '新任务', redo: '返工', model: '模型', base: '基线', secret: '密钥' },
+    tag: { tests: '测试', slow: '慢', silent: '静默', loop: '循环', context: '上下文', big: '大', reread: '重读', churn: '反复', wait: '等待', cache: '缓存', switches: '切换', sink: '耗时', mcp: 'MCP', size: '大小', pace: '速度', cold: '冷缓存', peak: '高峰', docs: '文档', fresh: '新任务', redo: '返工', model: '模型', base: '基线', secret: '密钥', cost: '费用' },
     slow: (tool, what, d, usual) => `${tool} ${what} 已运行 ${d}${usual ? ` · 通常 ${usual}` : ''}`,
     silent: (type, d, tools) => `${type} 已静默 ${d} · 已用 ${tools} 个工具`,
     loop: (n, what) => `连续失败 ${n} 次：${what}`,
@@ -382,6 +382,7 @@ export const zh: Strings = {
     promptSize: (path, kb, limit, tokensK) =>
       `${path} 为 ${kb} KB，超过 ${limit} 字节的参考值（约 ${tokensK}k tokens；这是大小经验值，不是精确的 token 数）。\n\n如果它包含彼此独立的职责，就按这些职责拆分，并保持各部分之间接口清晰。不要为了低于这个数字而随意拆分或增加不必要的抽象。如果它是一个内聚的整体，请说明并保持原样。`,
     promptChurn: (file, n) => `${file} 已被编辑 ${n} 次。退一步想：这个文件的目标是什么，当前做法是否在收敛？`,
+    spend: (usd, cap) => `会话费用 ${usd} 已超过你设定的 ${cap} 提醒`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `${win} 窗口 ${pct}% · ${mins} 分钟内 +${rise} · 约 ${fullIn} 后用尽，${resetIn} 后重置`,
     cold: (idle, k) => `提示缓存已过期 · 空闲 ${idle} · 下一个提示将重写 ≈${k} tokens · 先 /compact`,
     peak: until => `高峰时段至 ${until} · 此期间限额可能消耗得更快`,

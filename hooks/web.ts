@@ -275,7 +275,7 @@ async function publish($: EngineInterface): Promise<number> {
   const cards = list.map(a => ({ ...a, status: statusOf.get(a.id) ?? a.status }))
   const c = usage.context
   const learnedFocus = learnedItems(learnt, { percent: c.percent, window: c.window, model: m.model, effort: m.effort, calls: ins.turnCalls })
-  const focus = focusList({ ins, doing, agents: cards, percent: c.percent, window: c.window, tokens: c.tokens, now, learned: learnedFocus, base: cfg.base, edited: touched.edited, testReview: reviewed, leaks: cfg.leaks })
+  const focus = focusList({ ins, doing, agents: cards, percent: c.percent, window: c.window, tokens: c.tokens, usd: usage.cost?.usd, now, learned: learnedFocus, base: cfg.base, edited: touched.edited, testReview: reviewed, leaks: cfg.leaks })
   const snapshot = toSnapshot({
     session: { id, cwd, branch },
     now,

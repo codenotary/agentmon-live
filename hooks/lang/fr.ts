@@ -358,7 +358,7 @@ export const fr: Strings = {
     reread: 'relu',
     editedOften: 'modifié',
     modelSwitches: n => `modèle ou effort changé ${n}×`,
-    tag: { tests: 'tests', slow: 'lent', silent: 'muet', loop: 'boucle', context: 'contexte', big: 'gros', reread: 'relu', churn: 'retouches', wait: 'attente', cache: 'cache', switches: 'dispersion', sink: 'temps', mcp: 'mcp', size: 'taille', pace: 'rythme', cold: 'froid', peak: 'pointe', docs: 'doc', fresh: 'nouvelle tâche', redo: 'reprise', model: 'modèle', base: 'base', secret: 'secret' },
+    tag: { tests: 'tests', slow: 'lent', silent: 'muet', loop: 'boucle', context: 'contexte', big: 'gros', reread: 'relu', churn: 'retouches', wait: 'attente', cache: 'cache', switches: 'dispersion', sink: 'temps', mcp: 'mcp', size: 'taille', pace: 'rythme', cold: 'froid', peak: 'pointe', docs: 'doc', fresh: 'nouvelle tâche', redo: 'reprise', model: 'modèle', base: 'base', secret: 'secret', cost: 'coût' },
     slow: (tool, what, d, usual) => `${tool} ${what} tourne depuis ${d}${usual ? ` · d'habitude ${usual}` : ''}`,
     silent: (type, d, tools) => `${type} muet depuis ${d} · ${tools} outils jusqu'ici`,
     loop: (n, what) => `échec ${n}× de suite : ${what}`,
@@ -385,6 +385,7 @@ export const fr: Strings = {
     promptSize: (path, kb, limit, tokensK) =>
       `${path} fait ${kb} Ko, au-delà du repère de ${limit} octets (environ ${tokensK}k tokens ; une heuristique de taille, pas un compte de tokens).\n\nS'il regroupe des responsabilités distinctes, découpe-le selon elles et garde des interfaces claires entre les parties. Ne le découpe pas arbitrairement et n'ajoute pas d'abstractions juste pour passer sous le seuil. S'il forme un tout cohérent, dis-le et laisse-le tel quel.`,
     promptChurn: (file, n) => `${file} a été modifié ${n} fois. Prends du recul : quel est le but pour ce fichier, et l'approche converge-t-elle ?`,
+    spend: (usd, cap) => `coût de la session ${usd}, au-delà de votre alerte à ${cap}`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `fenêtre ${win} ${pct}% · +${rise} en ${mins} min · pleine dans ~${fullIn}, réinitialisée dans ${resetIn}`,
     cold: (idle, k) => `cache du prompt expiré · inactif ${idle} · le prochain prompt réécrit ≈${k} tokens · /compact d'abord`,
     peak: until => `heures de pointe jusqu'à ${until} · les limites peuvent s'épuiser plus vite pendant cette période`,

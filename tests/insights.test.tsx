@@ -2,6 +2,7 @@ import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { areaOf, cells, dur, focusList, isCorrection, isNewTask, liveBuckets, peakEnd, sparkline } from '../hooks/insights'
+import { applyOptions } from '../hooks/options'
 import { EMPTY_INSIGHTS, shapeInsights } from '../hooks/state'
 import { withOptions } from './options-helper'
 
@@ -67,6 +68,20 @@ test('focus ranks a hanging call over a re-read file', async () => {
   expect(list.map(x => x.tag)).toEqual(['slow', 're-read'])
   expect(list[0]?.text).toBe('Bash npm run build running 2m00s · usually 2.5s')
   expect(list[0]?.prompt).toMatch(/stuck/)
+})
+
+test('with costAlert set, focus says when the session cost is past it, and again at each further multiple', async () => {
+  const at = { ins: EMPTY_INSIGHTS, doing: [], agents: [], window: 1000000, now: 0 }
+  applyOptions({ costAlert: '10' }, undefined)
+  expect(focusList({ ...at, usd: 9.99 })).toEqual([])
+  const [first] = focusList({ ...at, usd: 12.5 })
+  expect([first?.tag, first?.text, first?.key]).toEqual(['cost', 'session cost $12.50 is past your $10.00 alert', 'spend:1'])
+  expect(focusList({ ...at, usd: 20 })[0]?.key).toBe('spend:2')
+  expect(focusList({ ...at })).toEqual([])
+  for (const off of [{}, { costAlert: 'x' }, { costAlert: -5 }]) {
+    applyOptions(off, undefined)
+    expect(focusList({ ...at, usd: 500 })).toEqual([])
+  }
 })
 
 test('focus puts a session finding above a machine-wide one, whatever the scores', async () => {

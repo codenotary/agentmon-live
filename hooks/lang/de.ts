@@ -358,7 +358,7 @@ export const de: Strings = {
     reread: 'mehrfach gelesen',
     editedOften: 'bearbeitet',
     modelSwitches: n => `${n}× Modell oder Aufwand gewechselt`,
-    tag: { tests: 'Tests', slow: 'langsam', silent: 'still', loop: 'Schleife', context: 'Kontext', big: 'groß', reread: 'neu gelesen', churn: 'Umbau', wait: 'wartet', cache: 'Cache', switches: 'Wechsel', sink: 'Zeit', mcp: 'MCP', size: 'Größe', pace: 'Tempo', cold: 'kalt', peak: 'Spitze', docs: 'Doku', fresh: 'neue Aufgabe', redo: 'nochmal', model: 'Modell', base: 'Basis', secret: 'Geheimnis' },
+    tag: { tests: 'Tests', slow: 'langsam', silent: 'still', loop: 'Schleife', context: 'Kontext', big: 'groß', reread: 'neu gelesen', churn: 'Umbau', wait: 'wartet', cache: 'Cache', switches: 'Wechsel', sink: 'Zeit', mcp: 'MCP', size: 'Größe', pace: 'Tempo', cold: 'kalt', peak: 'Spitze', docs: 'Doku', fresh: 'neue Aufgabe', redo: 'nochmal', model: 'Modell', base: 'Basis', secret: 'Geheimnis', cost: 'Kosten' },
     slow: (tool, what, d, usual) => `${tool} ${what} läuft seit ${d}${usual ? ` · sonst ${usual}` : ''}`,
     silent: (type, d, tools) => `${type} seit ${d} still · bisher ${tools} Werkzeuge`,
     loop: (n, what) => `${n}× in Folge fehlgeschlagen: ${what}`,
@@ -385,6 +385,7 @@ export const de: Strings = {
     promptSize: (path, kb, limit, tokensK) =>
       `${path} hat ${kb} KB, mehr als die Richtgröße von ${limit} Bytes (etwa ${tokensK}k Tokens; eine Größen-Faustregel, keine Tokenzählung).\n\nWenn die Datei getrennte Aufgaben enthält, teile sie entlang dieser Aufgaben und halte die Schnittstellen zwischen den Teilen klar. Teile sie nicht willkürlich und füge keine Abstraktionen hinzu, nur um unter die Zahl zu kommen. Wenn sie eine zusammenhängende Einheit ist, sag das und lass sie so.`,
     promptChurn: (file, n) => `${file} wurde ${n}× bearbeitet. Tritt einen Schritt zurück: Was ist das Ziel für diese Datei, und führt der Ansatz dorthin?`,
+    spend: (usd, cap) => `Sitzungskosten ${usd} über deiner Warnschwelle von ${cap}`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `${win}-Fenster ${pct}% · +${rise} in ${mins} min · voll in ~${fullIn}, Reset in ${resetIn}`,
     cold: (idle, k) => `Prompt-Cache abgelaufen · ${idle} untätig · der nächste Prompt schreibt ≈${k} Tokens neu · erst /compact`,
     peak: until => `Spitzenzeit bis ${until} · Limits können in dieser Zeit schneller aufgebraucht sein`,

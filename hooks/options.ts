@@ -81,6 +81,8 @@ export function applyOptions(options: Options, envLanguage: string | undefined):
   cfg.webPort = Number.isInteger(webPort) && webPort >= 1024 && webPort <= 65535 ? webPort : 47311
   cfg.webOpenOnStart = String(options.webOpenOnStart ?? false) === 'true'
   cfg.isWebLocked = String(options.webToken ?? 'on') !== 'off'
+  const costAlert = Number(options.costAlert ?? 0)
+  cfg.costAlert = Number.isFinite(costAlert) && costAlert > 0 ? costAlert : 0
   const notifyUrl = String(options.notifyUrl ?? '').trim()
   cfg.notifyUrl = /^https?:\/\/\S+$/.test(notifyUrl) ? notifyUrl : ''
 }

@@ -55,6 +55,7 @@ Installing asks nothing. Ask Claude in chat ("hide the usage box", "switch Agent
 | `advisorModel` | a model id; `small` for the session's small fast model (`ANTHROPIC_SMALL_FAST_MODEL`, else `ANTHROPIC_DEFAULT_HAIKU_MODEL`, else the `haiku` alias), which suits setups that route models through a gateway | `claude-fable-5-1` |
 | `advisorMode` | `all` (done gate with Fable's coverage check), `gate` (done gate from recorded facts only, no model), `off`; `plan` is read as `gate` | `all` |
 | `advisorBudget` | most Fable calls per session; `0` for no limit | `30` |
+| `costAlert` | dollars of session cost at which Focus says so, and again at each further multiple (at 10: $10, $20, $30); `0` for no alert. Only where the session reports a cost | `0` |
 | `sizeLimit` | bytes a maintained source file may reach before Focus suggests splitting it; `0` turns the guide off | `20000` |
 | `sizeExclude` | comma-separated globs the size guide skips, on top of the built-in ones | empty |
 | `refreshRate` | seconds between pane redraws: `5`, `15`, `30`, `60`; `live` redraws on every change. Keys and new urgent items (an approval, a failed check or subagent) redraw at once; an idle pane stops redrawing | `live` |
