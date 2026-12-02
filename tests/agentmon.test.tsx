@@ -276,6 +276,22 @@ test('mcp calls get a row and their own detail tab', async ($, on) => {
   await ui.unmount()
 })
 
+test('a busy shell does not empty the mcp tab', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  on('tool.call', () => ({ result: {} }))
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__sentry__search_issues', query: 'crash' } as never)
+  for (let i = 0; i < 70; i++) await $.tool.call({ tool: 'Bash', command: `echo ${i}` })
+
+  await clock.settle()
+  const ui = await $.ui.mount(PANE)
+  await ui.press({ key: 'view:mcp' })
+  expect(await ui.find({ type: 'Text', text: /^sentry search_issues crash$/ })).toBeTruthy()
+  await ui.unmount()
+})
+
 test('a resumed agent runs again', async ($, on) => {
   engine(on)
   on('clock.now', () => ({ value: 0 }))

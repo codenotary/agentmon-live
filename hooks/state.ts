@@ -38,6 +38,7 @@ export const PANE = 'agentmon-live'
 export const VIEWS: View[] = ['git', 'shell', 'mcp']
 // Finished agent cards kept; running and waiting ones are never dropped.
 const MAX_FINISHED = 60
+const MAX_CALLS_PER_VIEW = 60
 
 // Set from the options at session start and at each prompt.
 export const cfg = { webOn: false, t: LANGUAGES.en!, lang: 'en', build: '', advisorModel: 'claude-fable-5-1', advisorMode: 'all', advisorBudget: 30, learning: true, debugLog: true, hidden: [] as string[], refreshMs: 0, isClassic: false, baseMinutes: 5, isFetching: false, sizeLimit: undefined as unknown, sizeExclude: undefined as unknown, sizeExceptions: [] as string[], version: '', claudeCode: '', feedbackUrl: '', feedbackDraft: undefined as FeedbackDraft | undefined, feedback: true, feedbackIdentity: '', feedbackInstall: '', isFeedbackNamed: false, isStarShown: false, isAskShown: false, release: undefined as { version: string; notes: string } | undefined, base: undefined as BaseDrift | undefined, leaks: [] as Leak[], web: true, webPort: 47311, webOpenOnStart: false, webUrl: undefined as string | undefined, isWebLocked: true, webSecret: undefined as string | undefined, webMark: undefined as string | undefined, notifyUrl: '' }
@@ -98,6 +99,11 @@ export function trimAgents(list: Card[]): Card[] {
   const one = [...new Map(list.map(a => [a.id, a])).values()]
   const drop = new Set(one.filter(a => !isLive(a)).slice(0, -MAX_FINISHED))
   return one.filter(a => !drop.has(a))
+}
+
+export function trimCalls<T extends { view: View }>(list: T[]): T[] {
+  const drop = new Set(VIEWS.flatMap(v => list.filter(c => c.view === v).slice(0, -MAX_CALLS_PER_VIEW)))
+  return list.filter(c => !drop.has(c))
 }
 
 // The engine's own word on an agent beats the card's: a resumed or killed agent says so here first.
