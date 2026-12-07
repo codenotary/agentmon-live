@@ -1402,7 +1402,8 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
   // Every write to the running list, for the failure message below.
   const writes: string[] = []
   on('state.set', (_, e, next) => {
-    if ((e as { key?: string }).key === 'active') writes.push(JSON.stringify((e as { value?: unknown }).value))
+    const key = (e as { key?: string }).key
+    writes.push(key === 'active' ? JSON.stringify((e as { value?: unknown }).value) : `set ${key}`)
     return next(e)
   })
   on('tool.call', async (_, e) => {
