@@ -1416,7 +1416,13 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
 
   const ui = await $.ui.mount(PANE)
   // This row was once missing on a slow runner: say what the pane drew in its place.
-  if (!(await ui.find({ type: 'Text', text: /^ APPROVAL  Bash git push/ }))) throw new Error(`no approval row in ${JSON.stringify((await ui.findAll({ type: 'Text', text: /./ })).map(x => x.text))}`)
+  if (!(await ui.find({ type: 'Text', text: /^ APPROVAL  Bash git push/ }))) {
+    // How the call ended decides the cause: the pane's read below gives a settled call time to say so.
+    let ended = 'still running'
+    void call.then(r => (ended = `returned ${JSON.stringify(r)}`), e => (ended = `rejected: ${e instanceof Error ? e.message : String(e)}`))
+    const pane = JSON.stringify((await ui.findAll({ type: 'Text', text: /./ })).map(x => x.text))
+    throw new Error(`no approval row; the call ${ended}; clock ${clock.now()}; pane ${pane}`)
+  }
   expect((await ui.find({ type: 'Button', key: 'investigate:1' }))?.props.hotkey).toBe('i')
   await ui.unmount()
   await clock.advance(1000)
