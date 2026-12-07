@@ -1408,7 +1408,8 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
   on('tool.call', async (_, e) => {
     const isPush = e.tool === 'Bash' && e.command === 'git push'
     if (isPush) seen.enter()
-    if (isPush) await clock.sleep(1000)
+    writes.push(`handler enters: ${isPush ? 'push' : 'lint'}`)
+    if (isPush) await clock.sleep(1000).then(() => writes.push('push sleep over'), e => writes.push(`push sleep rejected: ${String(e)}`))
     return isPush ? { result: {} } : { result: {}, text: 'src/a.ts: 3 problems', isError: true }
   })
 
@@ -1416,11 +1417,15 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
   await $.tool.call({ tool: 'Bash', command: 'npm run lint' })
   const call = $.tool.call({ tool: 'Bash', command: 'git push', tool_use_id: 'u1' })
   await seen.reached(1)
+  writes.push('settle')
   await clock.settle()
+  writes.push('settled')
   asking = true
-  await $.tool.check({ tool: 'Bash', input: { command: 'git push' }, tool_use_id: 'u1' })
+  writes.push(`check returned ${JSON.stringify(await $.tool.check({ tool: 'Bash', input: { command: 'git push' }, tool_use_id: 'u1' }))}`)
 
+  writes.push('mount')
   const ui = await $.ui.mount(PANE)
+  writes.push('mounted')
   // This row was once missing on a slow runner: say what the pane drew in its place.
   if (!(await ui.find({ type: 'Text', text: /^ APPROVAL  Bash git push/ }))) {
     // How the call ended decides the cause: the pane's read below gives a settled call time to say so.
