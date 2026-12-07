@@ -1399,6 +1399,12 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
   let asking = false
   on('tool.check', () => ({ decision: asking ? 'ask' : 'allow' }))
   const seen = entries()
+  // Every write to the running list, for the failure message below.
+  const writes: string[] = []
+  on('state.set', (_, e, next) => {
+    if ((e as { key?: string }).key === 'active') writes.push(JSON.stringify((e as { value?: unknown }).value))
+    return next(e)
+  })
   on('tool.call', async (_, e) => {
     const isPush = e.tool === 'Bash' && e.command === 'git push'
     if (isPush) seen.enter()
@@ -1421,7 +1427,7 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
     let ended = 'still running'
     void call.then(r => (ended = `returned ${JSON.stringify(r)}`), e => (ended = `rejected: ${e instanceof Error ? e.message : String(e)}`))
     const pane = JSON.stringify((await ui.findAll({ type: 'Text', text: /./ })).map(x => x.text))
-    throw new Error(`no approval row; the call ${ended}; clock ${clock.now()}; pane ${pane}`)
+    throw new Error(`no approval row; the call ${ended}; clock ${clock.now()}; writes ${writes.join(' | ')}; pane ${pane}`)
   }
   expect((await ui.find({ type: 'Button', key: 'investigate:1' }))?.props.hotkey).toBe('i')
   await ui.unmount()
