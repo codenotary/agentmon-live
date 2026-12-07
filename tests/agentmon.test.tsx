@@ -1404,6 +1404,7 @@ test('the i hotkey skips an approval row to the first item with a prompt', async
   on('state.set', (_, e, next) => {
     const key = (e as { key?: string }).key
     writes.push(key === 'active' ? JSON.stringify((e as { value?: unknown }).value) : `set ${key}`)
+    if (key === 'active' && writes.includes('mount')) writes.push(String(new Error('writer').stack))
     return next(e)
   })
   on('tool.call', async (_, e) => {
