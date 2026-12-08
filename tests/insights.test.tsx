@@ -1,7 +1,7 @@
 import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { areaOf, cacheCost, cacheLeftMs, cacheSeen, cacheState, cells, dur, focusList, isCorrection, isNewTask, liveBuckets, peakEnd, sparkline } from '../hooks/insights'
+import { areaOf, cacheCost, cacheLeftMs, cacheSeen, cacheState, cells, dur, focusList, isCorrection, isNewTask, liveBuckets, peakEnd, sparkline, spendAlert } from '../hooks/insights'
 import { applyOptions } from '../hooks/options'
 import { EMPTY_INSIGHTS, shapeInsights } from '../hooks/state'
 import { entries, withOptions } from './options-helper'
@@ -73,6 +73,8 @@ test('focus ranks a hanging call over a re-read file', async () => {
 test('with costAlert set, focus says when the session cost is past it, and again at each further multiple', async () => {
   const at = { ins: EMPTY_INSIGHTS, doing: [], agents: [], window: 1000000, now: 0 }
   applyOptions({ costAlert: '10' }, undefined)
+  expect(spendAlert(NaN)).toBe(undefined)
+  expect(spendAlert(12.5)).toEqual({ multiple: 1, text: 'session cost $12.50 is past your $10.00 alert' })
   expect(focusList({ ...at, usd: 9.99 })).toEqual([])
   const [first] = focusList({ ...at, usd: 12.5 })
   expect([first?.tag, first?.text, first?.key]).toEqual(['cost', 'session cost $12.50 is past your $10.00 alert', 'spend:1'])

@@ -463,6 +463,42 @@ test('with notifyUrl set, a turn that ends posts the done gate result, also righ
   expect(sent[1]).toBe('AgentMon · done gate: open items "Fix the parser"')
 })
 
+test('with costAlert and notifyUrl set, passing each multiple posts to the webhook once', async ($, on) => {
+  withOptions(on, { costAlert: '10', notifyUrl: 'https://ntfy.sh/mine', web: 'off' })
+  const clock = mock.clock(on)
+  let usd = 0
+  on('command.register', () => ({ value: { command: 'agentmon' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, tokens: 1000, percent: 1 }, rateLimits: [], cost: { usd } } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const sent: string[] = []
+  on('http.fetch', (_, e) => {
+    if (e.url === 'https://ntfy.sh/mine') sent.push(String(e.init?.body))
+    return { value: { status: 200, ok: true, headers: {}, text: '' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const turn = async (id: string, nextUsd: number) => {
+    usd = nextUsd
+    await $.turn.start({ text: 'work', turnId: id })
+    await $.turn.complete({ ...DONE, turnId: id })
+    await clock.settle()
+  }
+  await turn('m1', 9.99)
+  expect(sent).toEqual([])
+  await turn('m2', 12.5)
+  expect(sent).toEqual(['AgentMon · session cost $12.50 is past your $10.00 alert'])
+  await turn('m3', 15)
+  expect(sent.length).toBe(1)
+  await turn('m4', 21.4)
+  expect(sent[1]).toBe('AgentMon · session cost $21.40 is past your $10.00 alert')
+  await turn('m5', 45)
+  expect(sent[2]).toBe('AgentMon · session cost $45.00 is past your $10.00 alert')
+  expect(sent.length).toBe(3)
+})
+
 test('a shell command sent to the background stays listed as running until the engine no longer lists its task, or TaskStop ends it', async ($, on) => {
   withOptions(on, { layout: 'classic', web: 'off' })
   const clock = mock.clock(on)

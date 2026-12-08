@@ -19,7 +19,7 @@ import { notify } from './notify'
 import { brief, describe, failLine, findChecks, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took } from './format'
 import { LANGUAGES } from './i18n'
 import type { Category } from './i18n'
-import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, TTL_MS } from './insights'
+import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, spendAlert, TTL_MS } from './insights'
 import { configureSize, forgetSizes, noteSizeBefore, parseExceptions, recordSize, relPath, watched } from './sizeguard'
 import { drawBand, drawPane } from './render'
 import { KEEP_TRACE, keepSteps } from './steps'
@@ -263,6 +263,27 @@ async function warnExpiring($: EngineInterface, cacheAt: number | undefined) {
   await notify($, text)
 }
 
+// The costAlert threshold and multiple last sent to notifyUrl: each multiple notifies once.
+let alertedCostCap = 0
+let alertedCostMultiple = 0
+
+function resetCostAlert() {
+  alertedCostCap = 0
+  alertedCostMultiple = 0
+}
+
+async function notifyCost($: EngineInterface, usd: number | undefined) {
+  if (!cfg.notifyUrl) return
+  if (cfg.costAlert !== alertedCostCap) {
+    alertedCostCap = cfg.costAlert
+    alertedCostMultiple = 0
+  }
+  const alert = spendAlert(usd)
+  if (!alert || alert.multiple <= alertedCostMultiple) return
+  alertedCostMultiple = alert.multiple
+  await notify($, alert.text)
+}
+
 // The main turn ended: its time joins the session's, and the window is broken down once, locally.
 async function finishTurn($: EngineInterface, durationMs: number, isContinued: boolean, docs?: string[], answer?: string) {
   if (!clk.inTurn) return
@@ -306,6 +327,7 @@ async function finishTurn($: EngineInterface, durationMs: number, isContinued: b
     const m = await read($, main)
     const fable = (await read($, advisor)).calls
     await saveTurn($, { tokens: u?.context.tokens, window: u?.context.window, mcpTools: b?.mcpTools, model: m.model, effort: m.effort, outTokens: ended.tokens.mainOut, fable, usd: ended.usd > 0 ? ended.usd : undefined, totalUsd: u?.cost?.usd, isContinued })
+    await notifyCost($, u?.cost?.usd)
   })
 }
 
@@ -358,6 +380,7 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     await loadOptions($).catch(() => undefined)
+    resetCostAlert()
     t = cfg.t
     await $.command.register({
       name: 'agentmon',
@@ -568,6 +591,7 @@ export const register: Register = on => {
       const id = await $.session.id().catch(() => undefined)
       if (sessionId !== undefined && id !== undefined && id !== sessionId) {
         sessionId = id
+        resetCostAlert()
         lastAnswer = ''
         isCheckQueued = false
         resetTurn(turn, [])
@@ -1161,6 +1185,7 @@ export const register: Register = on => {
     const id = await $.session.id().catch(() => undefined)
     if (sessionId !== undefined && id !== undefined && id !== sessionId) {
       sessionId = id
+      resetCostAlert()
       turn.prompt = ''
       turn.startedAt = await $.clock.now()
       resetTurn(turn, [])
