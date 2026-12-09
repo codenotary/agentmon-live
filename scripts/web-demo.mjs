@@ -43,7 +43,7 @@ const session = (id, cwd, branch, costRate, cache, turnCache) => {
     }
     usage.usd += costRate
     usage.ctxPct = Math.min(99, 40 + Math.floor(step / 8))
-    usage.compactPct = Math.round(usage.ctxPct / 0.8)
+    usage.compactPct = Math.min(100, Math.round(usage.ctxPct / 0.8))
     // Drains the cache ring from half full past the yellow 20% mark into expired, then resets.
     const phase = step % CACHE_CYCLE_STEPS
     const left = phase < CACHE_DRAIN_STEPS ? Math.round(ttlMs * CACHE_START * (1 - phase / CACHE_DRAIN_STEPS)) : -1000
