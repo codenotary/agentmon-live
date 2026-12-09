@@ -69,6 +69,20 @@ test('findChecks lists every check in command order', () => {
   expect(findCheck('npm run lint && npm test')?.part).toBe('npm run lint')
 })
 
+test('findCheck recognizes Bazel, Bazelisk and Swift test and build commands', () => {
+  for (const [command, kind] of [
+    ['bazel test //...', 'test'],
+    ['bazelisk test //app:tests', 'test'],
+    ['bazel build //app', 'build'],
+    ['bazelisk build //app', 'build'],
+    ['swift test --parallel', 'test'],
+    ['swift build -c release', 'build'],
+    ['bazel query //app', undefined],
+    ['swift package resolve', undefined],
+    ['swift test-helper', undefined],
+  ] as const) expect([command, findCheck(command)?.kind]).toEqual([command, kind])
+})
+
 test('mask hides secret values', () => {
   expect(mask('curl -H "Authorization: Bearer abc123"')).toBe('curl -H "Authorization: Bearer ***"')
   expect(mask('export AWS_SECRET_ACCESS_KEY=xyz')).toBe('export AWS_SECRET_ACCESS_KEY=***')

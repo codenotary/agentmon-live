@@ -2,7 +2,7 @@
   "name": "agentmon-live",
   "displayName": "AgentMon Live",
   "description": "%description%",
-  "version": "0.68.12",
+  "version": "0.68.14",
   "publisher": "codenotary",
   "license": "SEE LICENSE IN ../LICENSE",
   "repository": { "type": "git", "url": "https://github.com/codenotary/agentmon-live" },

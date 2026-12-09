@@ -13,7 +13,7 @@
       "name": "agentmon-live",
       "source": "./",
       "description": "AgentMon Live: checks Claude Code's work before it says done, and shows what it and its subagents are doing, live beside the chat or in your browser, with cost, limits and a nudge when it needs you",
-      "version": "0.68.12",
+      "version": "0.68.14",
       "author": {
         "name": "vchaindz",
         "email": "dennis@dzlabs.ch",

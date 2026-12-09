@@ -36,8 +36,8 @@ const GRADLE = String.raw`(?:\S*\\)?(?:gradlew(?:\.bat)?|gradle)\s+(?:(?:-x|--ex
 const CHECKS = [
   ['typecheck', new RegExp(String.raw`^(?:tsc|${RUN}(?:typecheck|type-check)|mypy|pyright|cargo check|${GRADLE}compile\w*Kotlin(?=\s|$))\b`)],
   ['lint', new RegExp(String.raw`^(?:${RUN}lint|eslint|ruff|clippy|golangci-lint|flake8|biome (?:check|lint)|(?:claude )?plugin validate|${GRADLE}(?:lint\w*|ktlintCheck|detekt|spotlessCheck)(?=\s|$))\b`)],
-  ['test', new RegExp(String.raw`^(?:${RUN}(?:test\b|t(?![\w:-]))|go test|cargo test|pytest|unittest|jest|vitest|mocha|node --test|deno test|playwright test|mvn test|dotnet test|(?:bundle\s+exec\s+)?rspec(?=\s|$)|phpunit(?=\s|$)|mix\s+test(?=\s|$)|(?:claude )?plugin test|make test|${GRADLE}(?:test(?:\w*UnitTest)?|connected\w*AndroidTest|check)(?=\s|$))\b`)],
-  ['build', new RegExp(String.raw`^(?:${RUN}build|cargo build|go build|make(?!\s+(?:clean|distclean|install|help)\b)|webpack|esbuild|vite build|${GRADLE}(?:assemble\w*|build|bundle\w*)(?=\s|$))\b`)],
+  ['test', new RegExp(String.raw`^(?:${RUN}(?:test\b|t(?![\w:-]))|go test|cargo test|(?:bazel(?:isk)?|swift)\s+test(?=\s|$)|pytest|unittest|jest|vitest|mocha|node --test|deno test|playwright test|mvn test|dotnet test|(?:bundle\s+exec\s+)?rspec(?=\s|$)|phpunit(?=\s|$)|mix\s+test(?=\s|$)|(?:claude )?plugin test|make test|${GRADLE}(?:test(?:\w*UnitTest)?|connected\w*AndroidTest|check)(?=\s|$))\b`)],
+  ['build', new RegExp(String.raw`^(?:${RUN}build|cargo build|(?:bazel(?:isk)?|swift)\s+build(?=\s|$)|go build|make(?!\s+(?:clean|distclean|install|help)\b)|webpack|esbuild|vite build|${GRADLE}(?:assemble\w*|build|bundle\w*)(?=\s|$))\b`)],
 ]
 const WRAPPERS = /^(?:\w+=\S*\s+)*(?:(?:npx(?:\s+(?:(?:-p|--package)(?:=|\s+)\S+|-y|--yes))*|bunx|sudo|time|timeout\s+\S+|env(?:\s+\w+=\S*)*|uv run|poetry run|python3? -m)\s+)*(?:\S*\/)?/
 
