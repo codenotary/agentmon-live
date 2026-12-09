@@ -404,6 +404,7 @@ export const ja: Strings = {
     promptChurn: (file, n) => `${file} が ${n} 回編集された。一歩引いて：このファイルの目的は何で、やり方は収束しているか？`,
     spend: (usd, cap) => `セッションのコスト ${usd} が設定した ${cap} のアラートを超えました`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `${win} 枠 ${pct}% · ${mins} 分で +${rise} · 約 ${fullIn} で上限、リセットまで ${resetIn}`,
+    reads: (k, n, usd) => `直近のターンは毎回キャッシュから ≈${k} トークンを読み込み${usd ? `（≈$${usd}）` : ''} · このセッションの以前のターンの ${n} 倍 · 引き継ぎ: /compact、または要約を付けて /clear`,
     cold: (idle, k, usd) => `プロンプトキャッシュ期限切れ · ${idle} 放置 · 次のプロンプトで ≈${k} トークンを再書き込み${usd ? `（≈$${usd}）` : ''} · 先に /compact`,
     peak: until => `${until} までピーク時間帯 · この時間帯は上限に早く達する可能性があります`,
     promptPace: (win, fullIn) => `このペースだと ${win} の利用枠はリセット前の約 ${fullIn} で尽きる。進行中のステップを終え、新しいサブエージェントは起動せず、完了したことと残りを伝えて。`,

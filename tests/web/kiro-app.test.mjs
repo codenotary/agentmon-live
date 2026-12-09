@@ -54,18 +54,19 @@ test('a server asked for by a gateway may be framed by it and outlives its sessi
   let exited = false
   server.on('exit', () => (exited = true))
   assert.ok(await until(() => get(port, '/health').then(() => true, () => false)))
-  assert.match((await get(port, '/')).headers['content-security-policy'], /frame-ancestors http:\/\/127\.0\.0\.1:5476;/)
+  assert.match((await get(port, '/')).headers['content-security-policy'], /frame-ancestors vscode-webview: vscode-file: http:\/\/127\.0\.0\.1:5476;/)
   await new Promise(done => setTimeout(done, 700))
   assert.equal(exited, false, 'no sessions, but the gateway runs')
   gateway.kill()
   assert.ok(await until(() => exited), 'the gateway is gone, so the idle rule applies again')
 })
 
-test('without a gateway no page may frame this one', async () => {
+test('without a gateway only a VS Code webview may frame the page, and nothing else of the server', async () => {
   const port = 27481
   children.push(spawn(process.execPath, [join(ROOT, 'server/web.mjs'), 'serve', String(port), '--open'], { env: { ...process.env, AGENTMON_KIRO_FILE: join(dir, 'none.json'), KIROCREW_HOME: join(dir, 'none'), CODEX_HOME: join(dir, 'none') }, stdio: 'ignore' }))
   assert.ok(await until(() => get(port, '/health').then(() => true, () => false)))
-  assert.match((await get(port, '/')).headers['content-security-policy'], /frame-ancestors 'none'/)
+  assert.match((await get(port, '/')).headers['content-security-policy'], /frame-ancestors vscode-webview: vscode-file:;/)
+  assert.match((await get(port, '/health')).headers['content-security-policy'], /frame-ancestors 'none'/)
 })
 
 test('the Kiro Crew app names files that exist and carries the plugin version', () => {

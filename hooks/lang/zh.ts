@@ -403,6 +403,7 @@ export const zh: Strings = {
     promptChurn: (file, n) => `${file} 已被编辑 ${n} 次。退一步想：这个文件的目标是什么，当前做法是否在收敛？`,
     spend: (usd, cap) => `会话费用 ${usd} 已超过你设定的 ${cap} 提醒`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `${win} 窗口 ${pct}% · ${mins} 分钟内 +${rise} · 约 ${fullIn} 后用尽，${resetIn} 后重置`,
+    reads: (k, n, usd) => `最近几轮每轮从缓存读取 ≈${k} tokens${usd ? `（≈$${usd}）` : ''} · 是本会话此前各轮的 ${n} 倍 · 交接：/compact，或带摘要 /clear`,
     cold: (idle, k, usd) => `提示缓存已过期 · 空闲 ${idle} · 下一个提示将重写 ≈${k} tokens${usd ? `（≈$${usd}）` : ''} · 先 /compact`,
     peak: until => `高峰时段至 ${until} · 此期间限额可能消耗得更快`,
     promptPace: (win, fullIn) => `按此速度，${win} 用量窗口约 ${fullIn} 后用尽，早于重置。完成当前步骤，不要启动新的子代理，并说明已完成和剩余的内容。`,

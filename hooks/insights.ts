@@ -33,6 +33,10 @@ export const TTL_MS = { '5m': 300_000, '1h': 3_600_000 } as const
 // The last fifth of the lifetime counts as expiring: one minute of five, twelve of sixty.
 export const EXPIRING_SHARE = 0.2
 export const COLD_MIN_TOKENS = 150_000
+// Cache reads per turn climbed when the last turns' median is this many times the earlier turns' and at least this large.
+export const READ_RECENT = 3
+export const READ_RISE = 2
+export const READ_MIN_TOKENS = 1_000_000
 // Share of the auto-compact threshold in use, in percent: compaction approaching, then likely soon.
 export const COMPACT_NEAR = 75
 export const COMPACT_SOON = 90
@@ -248,6 +252,14 @@ export function cacheCost(v: Pick<Insights, 'rewriteRate' | 'readRate'>, size: n
   return v.rewriteRate === undefined || v.readRate === undefined || size * v.rewriteRate < 0.01 ? undefined : { read: size * v.readRate, write: size * v.rewriteRate }
 }
 
+// The typical cache read of the last turns and of the turns before, when it climbed; a median, so one long turn says nothing.
+export function readRise(reads: readonly number[]): { recent: number; before: number } | undefined {
+  if (reads.length < READ_RECENT * 2) return undefined
+  const recent = median(reads.slice(-READ_RECENT)) ?? 0
+  const before = median(reads.slice(0, -READ_RECENT)) ?? 0
+  return before > 0 && recent >= READ_MIN_TOKENS && recent >= READ_RISE * before ? { recent, before } : undefined
+}
+
 // The context as a percentage of the auto-compact threshold; undefined when auto-compaction is off or the threshold is not known.
 export function compactPct(tokens: number | undefined, compactAt: number | undefined): number | undefined {
   return tokens === undefined || !compactAt ? undefined : Math.round((tokens / compactAt) * 100)
@@ -447,6 +459,13 @@ export function focusList({ ins, doing, agents, percent, window, tokens, usd, no
   if (!ins.turn && cacheLeftMs(ins, now) === 0 && size >= COLD_MIN_TOKENS) {
     const usd = ins.rewriteRate === undefined ? undefined : (size * ins.rewriteRate).toFixed(2)
     out.push({ key: `cold:${ins.cacheAt}`, score: 50, tag: t.tag.cold, color: 'yellow', text: t.cold(dur(now - (ins.lastActive ?? ins.cacheAt ?? now)), kilo(size), usd) })
+  }
+
+  // Each turn reads a nearly full window again, whatever the hit rate says. Raised again at each further million.
+  const rise = readRise(ins.turnReads ?? [])
+  if (rise) {
+    const usd = ins.readRate === undefined ? undefined : (rise.recent * ins.readRate).toFixed(2)
+    out.push({ key: `reads:${Math.floor(rise.recent / READ_MIN_TOKENS)}`, score: 45, tag: t.tag.cost, color: 'yellow', text: t.reads(kilo(rise.recent), Math.round(rise.recent / rise.before), usd) })
   }
 
   // Limits may be used up faster in peak hours; only plans report a `seven_day` window.

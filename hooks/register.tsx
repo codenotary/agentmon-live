@@ -282,7 +282,7 @@ async function finishTurn($: EngineInterface, durationMs: number, isContinued: b
     const cache = v.cacheTotal > 0 ? { cachePct: Math.round((v.cacheRead / v.cacheTotal) * 100) } : {}
     const last = { ...done, ...cache, ...(isNewTask(here, past, done.ctxStart) ? { isNewTask: true } : {}) }
     const pastAreas = [...new Set([...past, ...here])].slice(-KEEP_AREAS)
-    return { ...v, turn: undefined, last, session, sessionWall: v.sessionWall + done.wallMs, turns: v.turns + (isContinued ? 0 : 1), lastActive: endedAt, pastAreas }
+    return { ...v, turn: undefined, last, session, sessionWall: v.sessionWall + done.wallMs, turns: v.turns + (isContinued ? 0 : 1), lastActive: endedAt, pastAreas, turnReads: v.cacheRead > 0 ? [...(v.turnReads ?? []), v.cacheRead].slice(-40) : v.turnReads }
   })
   // Kept in the store too: a resumed session starts a new process, and the transcript's time is rewritten on resume.
   // shortcut: one key per session, never pruned; prune by age if the store grows.

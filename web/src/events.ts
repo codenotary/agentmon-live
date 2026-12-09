@@ -16,7 +16,7 @@ export const EVENT_KINDS: readonly EventKind[] = ['failures', 'waiting', 'contex
 const KIND_OF: Record<string, EventKind> = {
   ...Object.fromEntries(['check', 'agent', 'streak', 'loop', 'sameErr', 'testReview', 'flaky', 'recur', 'gate', 'redo'].map(k => [k, 'failures'])),
   ...Object.fromEntries(['ask', 'wait', 'silent', 'slow', 'long'].map(k => [k, 'waiting'])),
-  ...Object.fromEntries(['context', 'jump', 'big', 'fresh', 'cache', 'cold', 'ctxplan', 'mcp', 'unused'].map(k => [k, 'context'])),
+  ...Object.fromEntries(['context', 'jump', 'big', 'fresh', 'cache', 'cold', 'reads', 'ctxplan', 'mcp', 'unused'].map(k => [k, 'context'])),
   mem: 'memory',
 }
 export const kindOf = (key: string): EventKind => KIND_OF[key.split(':')[0] ?? ''] ?? 'other'

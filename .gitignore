@@ -28,3 +28,7 @@ __pycache__/
 
 # Python bytecode (kiro/hooks.py)
 __pycache__/
+
+# VS Code extension packaging
+vscode/server/
+*.vsix

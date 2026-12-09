@@ -1,7 +1,7 @@
 import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { areaOf, cacheCost, cacheLeftMs, cacheSeen, cacheState, cells, dur, focusList, isCorrection, isNewTask, liveBuckets, peakEnd, sparkline } from '../hooks/insights'
+import { areaOf, cacheCost, cacheLeftMs, cacheSeen, cacheState, cells, dur, focusList, isCorrection, isNewTask, liveBuckets, peakEnd, readRise, sparkline } from '../hooks/insights'
 import { applyOptions } from '../hooks/options'
 import { EMPTY_INSIGHTS, shapeInsights } from '../hooks/state'
 import { entries, withOptions } from './options-helper'
@@ -68,6 +68,25 @@ test('focus ranks a hanging call over a re-read file', async () => {
   expect(list.map(x => x.tag)).toEqual(['slow', 're-read'])
   expect(list[0]?.text).toBe('Bash npm run build running 2m00s · usually 2.5s')
   expect(list[0]?.prompt).toMatch(/stuck/)
+})
+
+test('focus says when cache reads per turn climbed, by the median of the last three turns', () => {
+  const M = 1_000_000
+  expect(readRise([M, M, 3 * M, 3 * M, 3 * M])).toBeUndefined()
+  expect(readRise([M, M, M, M, M, M])).toBeUndefined()
+  // One long turn is no trend.
+  expect(readRise([M, M, M, M, 9 * M, M])).toBeUndefined()
+  // Doubled, but small.
+  expect(readRise([1000, 1000, 1000, 4000, 4000, 4000])).toBeUndefined()
+  expect(readRise([M, M, M, 3 * M, 2 * M, 4 * M])).toEqual({ recent: 3 * M, before: M })
+
+  const at = { doing: [], agents: [], window: 1000000, now: 0 }
+  const turnReads = [M, M, M, 3 * M, 2 * M, 4 * M]
+  const [first] = focusList({ ...at, ins: { ...EMPTY_INSIGHTS, turnReads, readRate: 0.5 / M } })
+  expect([first?.tag, first?.key]).toEqual(['cost', 'reads:3'])
+  expect(first?.text).toMatch(/^the last turns each read ≈\S+ tokens from the cache \(≈\$1\.50\) · 3× this session's earlier turns/)
+  expect(focusList({ ...at, ins: { ...EMPTY_INSIGHTS, turnReads } })[0]?.text).not.toMatch(/\$/)
+  expect(focusList({ ...at, ins: EMPTY_INSIGHTS })).toEqual([])
 })
 
 test('with costAlert set, focus says when the session cost is past it, and again at each further multiple', async () => {
