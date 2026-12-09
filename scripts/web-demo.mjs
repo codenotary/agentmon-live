@@ -20,14 +20,20 @@ await new Promise(done => setTimeout(done, 500))
 
 const base = JSON.parse(readFileSync(join(ROOT, 'tests/fixtures/snapshot.json'), 'utf8'))
 const COMMANDS = ['npm test', 'git status', 'npm run lint', 'tsc --noEmit', 'git diff --stat', 'npm run build']
+const CACHE_TTL_MS = { '5m': 300_000, '1h': 3_600_000 }
+const CACHE_DRAIN_STEPS = 40
+const CACHE_CYCLE_STEPS = 50
+const CACHE_START = 0.5
+const COLD_TURN = 2
 const started = Date.now()
 // Fixture times move with the clock, so the session looks as if it runs now.
 const shift = started - base.now
 const moved = at => at + shift
-const session = (id, cwd, branch, costRate) => {
+const session = (id, cwd, branch, costRate, cache, turnCache) => {
   const calls = base.calls.map(c => ({ ...c, at: moved(c.at) }))
   const usage = { ...base.usage }
   const trace = base.trace.map(c => ({ ...c, at: moved(c.at) }))
+  const ttlMs = CACHE_TTL_MS[cache.ttl]
   return step => {
     const now = Date.now()
     if (step % CALL_EVERY === 0) {
@@ -37,6 +43,11 @@ const session = (id, cwd, branch, costRate) => {
     }
     usage.usd += costRate
     usage.ctxPct = Math.min(99, 40 + Math.floor(step / 8))
+    usage.compactPct = Math.min(100, Math.round(usage.ctxPct / 0.8))
+    // Drains the cache ring from half full past the yellow 20% mark into expired, then resets.
+    const phase = step % CACHE_CYCLE_STEPS
+    const left = phase < CACHE_DRAIN_STEPS ? Math.round(ttlMs * CACHE_START * (1 - phase / CACHE_DRAIN_STEPS)) : -1000
+    usage.cache = { ...cache, expiresAt: now + left }
     const focus = base.focus.filter(f => !f.isUrgent)
     if (step % (CALL_EVERY * 9) < CALL_EVERY * 4 && step > 0) focus.unshift({ key: `check:test:${Math.floor(step / (CALL_EVERY * 9))}`, tag: 'failed', text: 'tests npm test', isUrgent: true })
     return {
@@ -48,7 +59,7 @@ const session = (id, cwd, branch, costRate) => {
       calls: calls.slice(-60),
       trace: trace.slice(-200),
       main: { ...base.main, turnAt: moved(base.main.turnAt) },
-      turns: base.turns.map(t => ({ ...t, startedAt: moved(t.startedAt), wallMs: t.isLive ? now - moved(t.startedAt) : t.wallMs })),
+      turns: base.turns.map((t, i) => ({ ...t, startedAt: moved(t.startedAt), wallMs: t.isLive ? now - moved(t.startedAt) : t.wallMs, cachePct: turnCache[i % turnCache.length], ...(i === COLD_TURN ? { isCold: true } : { isCold: undefined }) })),
       active: base.active.map(a => ({ ...a, startedAt: moved(a.startedAt) })),
       agents: base.agents.map(a => ({ ...a, startedAt: moved(a.startedAt), ...(a.endedAt ? { endedAt: moved(a.endedAt) } : {}) })),
       checks: base.checks.map(c => ({ ...c, at: moved(c.at) })),
@@ -56,7 +67,10 @@ const session = (id, cwd, branch, costRate) => {
     }
   }
 }
-const sessions = [['demo-a', session('demo-a', '/home/dev/github/agent-radar', 'browser-screen', 0.01)], ['demo-b', session('demo-b', '/home/dev/github/other-project', 'main', 0.004)]]
+const sessions = [
+  ['demo-a', session('demo-a', '/home/dev/github/agent-radar', 'browser-screen', 0.01, { ttl: '1h', readUsd: 0.08, writeUsd: 3.04 }, [94, 96, 38, 91, 97, 95, 96])],
+  ['demo-b', session('demo-b', '/home/dev/github/other-project', 'main', 0.004, { ttl: '5m', readUsd: 0.12, writeUsd: 1.9 }, [88, 92, 42, 86, 93, 90, 91])],
+]
 
 let step = 0
 setInterval(async () => {

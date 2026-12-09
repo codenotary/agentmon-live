@@ -152,6 +152,8 @@ export type Insights = {
   ctx: number[]
   cacheRead: number
   cacheTotal: number
+  // Tokens read from the prompt cache per finished turn of the main loop, oldest first.
+  turnReads?: number[]
   tokens: { mainIn: number; mainOut: number; mainCached: number; agentsIn: number; agentsOut: number }
   // The main loop's cost so far, each request priced from its usage (`priceUsd`).
   usd: number

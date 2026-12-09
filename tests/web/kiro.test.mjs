@@ -360,6 +360,15 @@ test('a call whose approval was rejected ran nothing: no check, no edit', () => 
   assert.deepEqual(foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, ...both], NOW, text).snapshot.checks.map(c => c.result), ['unknown'])
 })
 
+test('Kiro records RSpec, PHPUnit and Mix verification commands', () => {
+  for (const command of ['rspec spec', 'bundle exec rspec', 'phpunit', 'vendor/bin/phpunit --filter WidgetTest', 'mix test test/widget_test.exs']) {
+    assert.deepEqual(kiro.checksOf(command), [{ kind: 'test', part: command }])
+  }
+  for (const command of ['rspec-helpers', 'bundle exec rspec-helpers', 'vendor/bin/phpunit-helper', 'mix test.watch']) {
+    assert.deepEqual(kiro.checksOf(command), [])
+  }
+})
+
 test('the check patterns are the pane\'s, in hooks/format.ts', () => {
   const patterns = file => readFileSync(join(HERE, file), 'utf8').split('\n').filter(l => /^const RUN = |^  \['(?:typecheck|lint|test|build)', new RegExp\(/.test(l))
   assert.equal(patterns('../../server/kiro.mjs').length, 5)

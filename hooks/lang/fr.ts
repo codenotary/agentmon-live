@@ -406,6 +406,7 @@ export const fr: Strings = {
     promptChurn: (file, n) => `${file} a été modifié ${n} fois. Prends du recul : quel est le but pour ce fichier, et l'approche converge-t-elle ?`,
     spend: (usd, cap) => `coût de la session ${usd}, au-delà de votre alerte à ${cap}`,
     pace: (win, pct, rise, mins, fullIn, resetIn) => `fenêtre ${win} ${pct}% · +${rise} en ${mins} min · pleine dans ~${fullIn}, réinitialisée dans ${resetIn}`,
+    reads: (k, n, usd) => `les derniers tours ont lu chacun ≈${k} tokens du cache${usd ? ` (≈${usd} $)` : ''} · ${n}× les tours précédents de cette session · passer le relais : /compact, ou /clear avec un résumé`,
     cold: (idle, k, usd) => `cache du prompt expiré · inactif ${idle} · le prochain prompt réécrit ≈${k} tokens${usd ? ` (≈${usd} $)` : ''} · /compact d'abord`,
     peak: until => `heures de pointe jusqu'à ${until} · les limites peuvent s'épuiser plus vite pendant cette période`,
     promptPace: (win, fullIn) => `À ce rythme, la fenêtre d'usage ${win} sera épuisée dans environ ${fullIn}, avant sa réinitialisation. Termine l'étape en cours, ne lance aucun nouveau sous-agent et dis ce qui est fait et ce qui reste.`,

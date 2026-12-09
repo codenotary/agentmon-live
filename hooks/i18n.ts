@@ -414,6 +414,7 @@ const en = {
     promptChurn: (file: string, n: number) => `${file} has been edited ${n} times. Step back: what is the goal for this file, and is the approach converging?`,
     spend: (usd: string, cap: string) => `session cost ${usd} is past your ${cap} alert`,
     pace: (win: string, pct: number, rise: number, mins: number, fullIn: string, resetIn: string) => `${win} window ${pct}% · +${rise} in ${mins} min · full in ~${fullIn}, resets in ${resetIn}`,
+    reads: (k: string, n: number, usd?: string) => `the last turns each read ≈${k} tokens from the cache${usd ? ` (≈$${usd})` : ''} · ${n}× this session's earlier turns · hand off: /compact, or /clear with a summary`,
     cold: (idle: string, k: string, usd?: string) => `prompt cache expired · idle ${idle} · the next prompt re-writes ≈${k} tokens${usd ? ` (≈$${usd})` : ''} · /compact first`,
     peak: (until: string) => `peak hours until ${until} · limits may be used up faster during this time`,
     promptPace: (win: string, fullIn: string) => `At this pace the ${win} usage window runs out in about ${fullIn}, before it resets. Finish the step in progress, start no new subagents, and say what is done and what is left.`,
