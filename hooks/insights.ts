@@ -265,6 +265,12 @@ export function compactPct(tokens: number | undefined, compactAt: number | undef
   return tokens === undefined || !compactAt ? undefined : Math.round((tokens / compactAt) * 100)
 }
 
+// Raised again at each further multiple, so one dismissed at $10 is back at $20.
+export function spendAlert(usd: number | undefined): { multiple: number; text: string } | undefined {
+  if (cfg.costAlert <= 0 || usd === undefined || !Number.isFinite(usd) || usd < cfg.costAlert) return undefined
+  return { multiple: Math.floor(usd / cfg.costAlert), text: cfg.t.ins.spend(`$${usd.toFixed(2)}`, `$${cfg.costAlert.toFixed(2)}`) }
+}
+
 // Everything worth a look, most important first. Pure: the pane draws it, the tests read it.
 export function focusList({ ins, doing, agents, percent, window, tokens, usd, now, learned = [], base, edited = [], testReview, leaks = [] }: FocusInput): Insight[] {
   const t = cfg.t.ins
@@ -430,9 +436,8 @@ export function focusList({ ins, doing, agents, percent, window, tokens, usd, no
   }
 
   // Raised again at each further multiple, so one dismissed at $10 is back at $20.
-  if (cfg.costAlert > 0 && usd !== undefined && usd >= cfg.costAlert) {
-    out.push({ key: `spend:${Math.floor(usd / cfg.costAlert)}`, score: 60, tag: t.tag.cost, color: 'yellow', text: t.spend(`$${usd.toFixed(2)}`, `$${cfg.costAlert.toFixed(2)}`) })
-  }
+  const spend = spendAlert(usd)
+  if (spend) out.push({ key: `spend:${spend.multiple}`, score: 60, tag: t.tag.cost, color: 'yellow', text: spend.text })
 
   // A plan window filling faster than it resets.
   for (const [kind, list] of Object.entries(ins.limits)) {

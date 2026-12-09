@@ -55,7 +55,7 @@ Installing asks nothing. Ask Claude in chat ("hide the usage box", "switch Agent
 | `advisorModel` | a model id; `small` for the session's small fast model (`ANTHROPIC_SMALL_FAST_MODEL`, else `ANTHROPIC_DEFAULT_HAIKU_MODEL`, else the `haiku` alias), which suits setups that route models through a gateway | `claude-fable-5-1` |
 | `advisorMode` | `all` (done gate with Fable's coverage check), `gate` (done gate from recorded facts only, no model), `off`; `plan` is read as `gate` | `all` |
 | `advisorBudget` | most Fable calls per session; `0` for no limit | `30` |
-| `costAlert` | dollars of session cost at which Focus says so, and again at each further multiple (at 10: $10, $20, $30); `0` for no alert. Only where the session reports a cost | `0` |
+| `costAlert` | dollars of session cost at which Focus (and `notifyUrl`) says so, and again at each further multiple (at 10: $10, $20, $30); `0` for no alert. Only where the session reports a cost | `0` |
 | `sizeLimit` | bytes a maintained source file may reach before Focus suggests splitting it; `0` turns the guide off | `20000` |
 | `sizeExclude` | comma-separated globs the size guide skips, on top of the built-in ones | empty |
 | `refreshRate` | seconds between pane redraws: `5`, `15`, `30`, `60`; `live` redraws on every change. Keys and new urgent items (an approval, a failed check or subagent) redraw at once; an idle pane stops redrawing | `live` |
@@ -71,7 +71,7 @@ Installing asks nothing. Ask Claude in chat ("hide the usage box", "switch Agent
 | `webPort` | first port to try, 1024 to 65535; a port something else holds moves it up by one, 20 tries at most | `47311` |
 | `webOpenOnStart` | `true` opens the browser once per session at its start | `false` |
 | `cacheAlert` | `true` for a toast (and a `notifyUrl` message) shortly before the prompt cache of a large idle session (150k+ tokens) expires: one minute before on a five-minute cache, twelve on a one-hour cache, once per lifetime | `false` |
-| `notifyUrl` | a webhook address that gets a short text when a call waits for your approval or a turn ends with a done gate result; a Slack webhook (or Discord's with `/slack` at its end) gets Slack's JSON, any other address (such as an [ntfy](https://ntfy.sh) topic) the plain text. At most one approval message in 30 seconds; a turn's end is always sent. Empty sends nothing | empty |
+| `notifyUrl` | a webhook address that gets a short text when a call waits for your approval, a turn ends with a done gate result, or session cost passes a multiple of `costAlert`; a Slack webhook (or Discord's with `/slack` at its end) gets Slack's JSON, any other address (such as an [ntfy](https://ntfy.sh) topic) the plain text. At most one approval message in 30 seconds; a turn's end and each `costAlert` multiple are always sent. Empty sends nothing | empty |
 | `webToken` | `on` lets only your account read and post sessions on the web view's port (below); `off` lets any local process | `on` |
 
 ### Web view
