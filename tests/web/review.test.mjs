@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeGithub, makeRepos, parseActivity, parseLog, parsePrs, readIndex, readReview, readWork, repoOf, shapeReview, shapeRows, webOf } from '../../server/review.mjs'
-import { addStats, cardFile, cardOf, chaptersIn, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
+import { addStats, cardFile, cardOf, chaptersIn, inside, isYear, yearsOf, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
@@ -350,6 +350,25 @@ test('the share card shows the numbers each source has, never the cost, and wrap
   assert.equal(cardFile('agentmon-live', '2026-11'), 'agentmon-live-review-2026-11.png')
   assert.equal(cardFile('../my repo', ''), 'my-repo-review.png')
   assert.equal(cardFile('***', ''), 'project-review.png')
+})
+
+test('a year is a period of its own, the Wrapped view, holding its months', () => {
+  assert.equal(isYear('2026'), true)
+  assert.equal(isYear('2026-11'), false)
+  assert.equal(inside('2026', '2026-11'), true)
+  assert.equal(inside('2026', '2025-12'), false)
+  assert.equal(inside('2026', '20261-01'), false)
+  assert.equal(inside('2026-11', '2026-11'), true)
+  assert.equal(inside('', '1999-01'), true)
+  assert.equal(inside('2026', undefined), false)
+  assert.deepEqual(yearsOf(['2025-12', '2026-01', '2026-11']), ['2026', '2025'])
+  const entries = [{ sha: '1', at: '2025-12-30T10:00:00+01:00', title: 'Old', pr: 1 }, { sha: '2', at: '2026-01-03T10:00:00+01:00', title: 'New', pr: 2 }, { sha: '3', at: '2026-11-03T10:00:00+01:00', title: 'Newer' }]
+  assert.deepEqual(inPeriod(entries, '2026').map(e => e.sha), ['2', '3'])
+  const index = { repo: { id: 'a', name: 'a' }, ref: 'main', sha: 'x', isCut: false, entries, activity: { '2025-12': { commits: 1, added: 1, removed: 0 }, '2026-01': { commits: 2, added: 5, removed: 1 }, '2026-11': { commits: 3, added: 1, removed: 1 } } }
+  const year = statsOf(index, '2026')
+  assert.equal(year.merged, 1)
+  assert.equal(year.commits, 5)
+  assert.equal(cardFile('widget', '2026'), 'widget-review-2026.png')
 })
 
 // The server's routes, as the page asks them.

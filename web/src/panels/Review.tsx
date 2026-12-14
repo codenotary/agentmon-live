@@ -1,9 +1,9 @@
-import { ExternalLink, ImageDown, Printer } from 'lucide-react'
+import { ExternalLink, ImageDown, Printer, Star, X } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { addStats, cardFile, cardOf, changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
+import { addStats, cardFile, cardOf, changesOf, isYear, yearsOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
 import { saveCard } from '../shareCard.ts'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
@@ -16,6 +16,21 @@ const LOOKS = [
   { icon: '◇', swatch: '#ffbc92', glow: '#b64159', pop: '#ffcb85' },
 ]
 const SLOT = '\u0000'
+const STARS = 'https://github.com/codenotary/agentmon-live'
+// The browser asks for a star once: after the first share or print, the moment the page has just been useful.
+const STAR_KEY = 'agentmon-live-star-asked'
+const wasAsked = () => {
+  try {
+    return localStorage.getItem(STAR_KEY) === '1'
+  } catch {
+    return true
+  }
+}
+const markAsked = () => {
+  try {
+    localStorage.setItem(STAR_KEY, '1')
+  } catch {}
+}
 
 function Ext({ href, children }: { href: string | undefined; children: ReactNode }) {
   return href ? <a className="rv-link" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink size={10} aria-hidden /></a> : <span>{children}</span>
@@ -193,7 +208,8 @@ const Art = () => (
   </svg>
 )
 
-export function Review({ p, lang }: { p: Page; lang: string }) {
+// `canAskStar` is false under `feedback: off`.
+export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; canAskStar?: boolean }) {
   const { review } = useStore()
   const { repos, index, period, isLoading, isFailed } = review
   const [isAll, setAll] = useState(false)
@@ -208,16 +224,26 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
   const look = LOOKS[Math.max(0, repos?.findIndex(r => r.id === review.repoId) ?? 0) % LOOKS.length]!
   const stats = fill(p.reviewStats, { prs: summary.prs, commits: summary.commits, releases: summary.releases.length })
   const projectStats = useMemo(() => (index ? statsOf(index, period) : undefined), [index, period])
-  // A month shows its first chapter in the hero, as the story's trail does.
-  const lead = period ? chapters[0] : undefined
-  const title = lead?.title ?? (period ? monthName(period, lang) : (index?.story?.title ?? index?.repo.name ?? ''))
-  const summaryText = lead?.achieved ?? (period ? '' : (index?.story?.lead ?? p.reviewStoryHint))
+  // A month shows its first chapter in the hero, as the story's trail does; a year is the Wrapped view, under the story's lead.
+  const isWrapped = isYear(period)
+  const lead = period && !isWrapped ? chapters[0] : undefined
+  const title = lead?.title ?? (isWrapped ? fill(p.reviewWrappedTitle, { year: period }) : period ? monthName(period, lang) : (index?.story?.title ?? index?.repo.name ?? ''))
+  const summaryText = lead?.achieved ?? (isWrapped ? (index?.story?.lead ?? '') : period ? '' : (index?.story?.lead ?? p.reviewStoryHint))
+  const years = useMemo(() => yearsOf(periods), [periods])
+  const [isStarAsked, setStarAsked] = useState(false)
+  const askStar = () => {
+    if (!canAskStar || wasAsked()) return
+    markAsked()
+    setStarAsked(true)
+  }
   const achieved = chapters.flatMap(c => (c.achieved ? [c.achieved] : []))
   const [isShareFailed, setShareFailed] = useState(false)
   const share = async () => {
     if (!index || !projectStats) return
     const card = cardOf({ project: index.repo.name, span: spanOf(entries, lang), title, lead: summaryText === p.reviewStoryHint ? undefined : summaryText, stats: projectStats, lang, labels: { prs: p.reviewCardPrs, commits: p.reviewCommits, lines: p.reviewCardLines, releases: p.reviewReleases, sentBack: p.reviewCardSentBack, verified: p.reviewCardVerified, mark: p.reviewMadeWith } })
-    setShareFailed(!(await saveCard(card, look, cardFile(index.repo.name, period)).catch(() => false)))
+    const isSaved = await saveCard(card, look, cardFile(index.repo.name, period)).catch(() => false)
+    setShareFailed(!isSaved)
+    if (isSaved) askStar()
   }
 
   return (
@@ -230,7 +256,7 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
         {index ? (
           <div className="no-print flex flex-wrap gap-2">
             <button type="button" className="rv-ghost" title={p.reviewShareHint} onClick={() => void share()} data-testid="review-share"><ImageDown size={14} aria-hidden />{p.reviewShare}</button>
-            <button type="button" className="rv-primary" onClick={() => window.print()}><Printer size={14} aria-hidden />{p.reviewPrint}</button>
+            <button type="button" className="rv-primary" onClick={() => { window.print(); askStar() }}><Printer size={14} aria-hidden />{p.reviewPrint}</button>
           </div>
         ) : null}
       </div>
@@ -253,6 +279,14 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
         </div>
       ) : null}
 
+      {isStarAsked ? (
+        <div className="rv-star no-print" role="status" data-testid="review-star">
+          <Star size={16} aria-hidden />
+          <span>{p.reviewStarAsk}</span>
+          <a href={STARS} target="_blank" rel="noopener noreferrer" onClick={() => setStarAsked(false)}>{p.reviewStarLink}</a>
+          <button type="button" aria-label={p.reviewStarDismiss} title={p.reviewStarDismiss} onClick={() => setStarAsked(false)}><X size={14} aria-hidden /></button>
+        </div>
+      ) : null}
       {isShareFailed ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad no-print" role="status">{p.reviewShareFailed}</div> : null}
       {isFailed ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad" role="status">{p.reviewFailed}</div> : null}
       {repos && repos.length === 0 ? <p className="panel px-5 py-8 text-center text-ink-2">{p.reviewNone}</p> : null}
@@ -267,9 +301,15 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
             {summaryText ? <p>{summaryText}</p> : null}
             <p className="rv-stats" data-testid="review-stats">{stats}</p>
             <div className="rv-trail no-print" role="group" aria-label={p.reviewChooseChapter}>
-              {['', ...periods].map((m, i) => (
-                <button key={m || 'all'} type="button" aria-pressed={m === period} onClick={() => { setAll(false); setPeriod(m) }}>
-                  {m ? `${String(i).padStart(2, '0')} · ${shortMonth(m, lang)}` : p.reviewFullStory}
+              <button type="button" aria-pressed={period === ''} onClick={() => { setAll(false); setPeriod('') }}>{p.reviewFullStory}</button>
+              {years.map(y => (
+                <button key={y} type="button" className="rv-wrapped" aria-pressed={period === y} data-testid="review-wrapped" onClick={() => { setAll(false); setPeriod(y) }}>
+                  {fill(p.reviewWrapped, { year: y })}
+                </button>
+              ))}
+              {periods.map((m, i) => (
+                <button key={m} type="button" aria-pressed={m === period} onClick={() => { setAll(false); setPeriod(m) }}>
+                  {`${String(i + 1).padStart(2, '0')} · ${shortMonth(m, lang)}`}
                 </button>
               ))}
             </div>

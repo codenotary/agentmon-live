@@ -303,6 +303,8 @@ export type WebSnapshot = {
   isPaneOpen?: boolean
   // Asks for a GitHub star now and then. Absent when not asking.
   isStarShown?: boolean
+  // `feedback: off`: the page asks for no GitHub star either.
+  isFeedbackOff?: boolean
   focus: WebFocus[]
   // Absent on a session from an older version or another reader.
   steps?: WebStep[]

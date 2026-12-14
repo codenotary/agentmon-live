@@ -65,6 +65,7 @@ export type SnapshotParts = {
   isPaneOpen: boolean
   build: string
   isStarShown?: boolean
+  isFeedbackOff?: boolean
   testReview: TestReview
   trace: TraceCall[]
   steps: Step[]
@@ -116,6 +117,7 @@ export function toSnapshot(p: SnapshotParts): WebSnapshot {
     isPaneOpen: p.isPaneOpen,
     build: p.build,
     ...(p.isStarShown ? { isStarShown: true } : {}),
+    ...(p.isFeedbackOff ? { isFeedbackOff: true } : {}),
     testReview: { files: p.testReview.files, dropped: droppedLines(t, p.testReview), isGreen: p.testReview.isGreen },
     focus: [...urgentItems(p), ...p.focus.filter(x => !p.dismissed.includes(x.key)).map(x => ({ key: x.key, tag: x.tag, text: x.text, isUrgent: x.key.startsWith('secret:') && x.color === 'red', ...(x.isGlobal ? { scope: t.ins.environment } : {}) }))],
     steps: rows.slice(0, STEPS_SENT).map(r => ({ ...r, actor: t.actor[r.actor], actorId: r.actor })),
@@ -302,6 +304,7 @@ async function publish($: EngineInterface): Promise<number> {
     isPaneOpen: panes.some(x => x.id === PANE && x.isPlaced),
     build: cfg.build,
     isStarShown: cfg.feedback && cfg.isStarShown,
+    isFeedbackOff: !cfg.feedback,
     testReview: reviewed,
     trace: traced,
     steps: stepped,

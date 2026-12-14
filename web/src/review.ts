@@ -24,7 +24,14 @@ export function periodsOf(entries: readonly ReviewEntry[]): string[] {
 }
 
 // '' is the whole history read.
-export const inPeriod = (entries: readonly ReviewEntry[], period: string): ReviewEntry[] => (period ? entries.filter(e => monthOf(e) === period) : [...entries])
+// A period is '' (the full history), a year ('2026', the Wrapped view) or a month ('2026-11').
+export const isYear = (period: string): boolean => /^\d{4}$/.test(period)
+// Whether a month ('2026-11') falls in a period.
+export const inside = (period: string, month: string | undefined): boolean => month !== undefined && (!period || month === period || (isYear(period) && month.startsWith(`${period}-`)))
+export const inPeriod = (entries: readonly ReviewEntry[], period: string): ReviewEntry[] => (period ? entries.filter(e => inside(period, monthOf(e))) : [...entries])
+
+// The years the periods reach, newest first: one Wrapped view each.
+export const yearsOf = (periods: readonly string[]): string[] => [...new Set(periods.map(p => p.slice(0, 4)))].filter(y => isYear(y)).sort().reverse()
 
 export type Summary = { prs: number; commits: number; releases: string[]; routine: number; reverts: number }
 
@@ -116,7 +123,7 @@ export const monthOfTime = (at: number): string => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-const within = (period: string, month: string | undefined) => month !== undefined && (!period || month === period)
+const within = inside
 
 export type Stats = {
   projects: number

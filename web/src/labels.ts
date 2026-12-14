@@ -259,7 +259,12 @@ export const PAGE_EN = {
   "reviewCardLines": "Lines added / removed",
   "reviewCardSentBack": "Sent back by the done gate",
   "reviewCardVerified": "Edits verified",
-  "reviewMadeWith": "Made with AgentMon Live"
+  "reviewMadeWith": "Made with AgentMon Live",
+  "reviewWrapped": "{year} Wrapped",
+  "reviewWrappedTitle": "{year} in code",
+  "reviewStarAsk": "Glad this helped? A GitHub star helps other developers find AgentMon Live.",
+  "reviewStarLink": "Star on GitHub",
+  "reviewStarDismiss": "Not now"
 }
 
 export type Page = typeof PAGE_EN
