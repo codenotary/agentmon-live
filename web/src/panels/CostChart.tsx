@@ -15,7 +15,9 @@ const LANES = 3
 const AXIS = 22
 const HEIGHT = TOP + PLOT + 10 + LANE * LANES + AXIS
 
-const usd = (v: number) => (v >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(v >= 10 ? 0 : 2)}`)
+const usd = (v: number) => (v >= 100 ? `$${Math.round(v)}` : `$${v.toFixed(2)}`)
+// Gridline values: whole dollars without cents, so the axis reads $5, $10, not $5.00, $10.
+const tick = (v: number) => (Number.isInteger(v) ? `$${v}` : `$${v.toFixed(2)}`)
 
 function dayLabel(day: string, lang: string, isLong = false): string {
   try {
@@ -74,7 +76,7 @@ export function CostChart({ index, period, p, lang }: { index: ReviewIndex; peri
           {ticks.map(v => (
             <g key={v}>
               <line x1={LEFT} x2={width - RIGHT} y1={yOf(v)} y2={yOf(v)} className="rv-cost-grid" />
-              <text x={LEFT - 8} y={yOf(v) + 4} textAnchor="end" className="rv-cost-axis">{usd(v)}</text>
+              <text x={LEFT - 8} y={yOf(v) + 4} textAnchor="end" className="rv-cost-axis">{tick(v)}</text>
             </g>
           ))}
           <line x1={LEFT} x2={width - RIGHT} y1={TOP + PLOT} y2={TOP + PLOT} className="rv-cost-base" />
