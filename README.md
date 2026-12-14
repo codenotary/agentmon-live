@@ -4,11 +4,9 @@
 
 <h1 align="center">AgentMon Live</h1>
 
-<p align="center"><b>Your agent said "done". AgentMon checked.</b></p>
+<p align="center"><b>Your agent said done. AgentMon checked.</b></p>
 
-<p align="center">A Claude Code plugin that checks the work before the turn ends, and sends it back on failed checks, stale test results or test runs that selected no tests.</p>
-
-<p align="center">It also shows every Claude Code, Codex and Kiro Crew session live, beside the chat or in one browser.</p>
+<p align="center">At month’s end, Review uses Git history to show what you built and links every claim to a commit.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcodenotary%2Fagentmon-live%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version" alt="Version">
@@ -16,21 +14,17 @@
   <a href="https://github.com/codenotary/agentmon-live/stargazers"><img src="https://img.shields.io/github/stars/codenotary/agentmon-live?style=social" alt="GitHub stars"></a>
 </p>
 
-<p align="center">Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a>.</p>
+- **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
+- **Live view** shows Claude Code, Codex and Kiro Crew sessions in one browser tab.
+- **Review** lets you pick a month, inspect the commits and download a summary with **Share image**.
+
+<p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Try the Review page in your browser</a> · Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a></p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#how-it-compares">How it compares</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#more">More</a></p>
 
-**Claude says all tests pass? AgentMon checks, and sends the turn back if they don't.** The done gate catches failed checks, stale test results and test runs that selected no tests. Changed assertions and added skips are highlighted for review. Each finished turn gets an attention score from 0 to 100: how much of it you should still look at, and why.
-
 [![AgentMon Live demo: the done gate catches a failing test before Claude stops](docs/demo.png)](https://asciinema.org/a/1270436)
 
-**Press `o` and your session opens in the browser.** See who started whom, what each agent does right now, and where the money goes. [See all of it](#the-web-view).
-
 [![The web view during a session: dials and rulers fill up while the main session starts subagents and the agent flow grows](docs/web/live.gif)](#the-web-view)
-
-You can use the [Codex](#codex) or [Kiro Crew](#kiro-crew) setup without running Claude Code. The browser view needs Node.js.
-
-The done gate, Focus and project learning are Claude Code features. Available monitoring data differs between tools; the installation sections explain what each integration shows.
 
 ## Install
 
@@ -254,6 +248,10 @@ One searchable stream of your prompts, Claude's answers, tool calls and subagent
 
 Ask Claude for a view of your own: "make a cost view, hide the log, orange accent". Claude writes it as a small JSON file, and the page switches to it. A view orders and hides sections, adds stats and lists read from the session, and sets the colours, all from a fixed catalog of parts the page trusts. The menu in the top bar goes back to the default page. The [guide](docs/guide.md#custom-web-views) has the format.
 
+### Project review
+
+**Review** in the top bar (or `/agentmon review`) shows what a project built, month by month, from its git history: merged PRs and other commits, each linked to its PR or commit and to the first release that has it, with version bumps folded away. **Behind the work** counts the period: PRs opened, merged and closed and their review decisions (from GitHub, through your `gh` login), commits and lines changed, releases, and the done gate's passes and send-backs from the sessions AgentMon recorded. **Across all projects** adds them up for every project at once. **Cost over time** charts the recorded session cost with the commits, PRs and releases of each day. **Share image** saves the period as a picture to post, without the cost; pick **2026 Wrapped** for the whole year. It opens with no live session, for the projects your sessions work in. Ask Claude to "write the project review" and it turns that history into a few chapters, each citing the changes behind it; the page drops any claim it cannot trace to a commit. A tag shows a change is in the codebase, never that it was deployed or used. The [guide](docs/guide.md#project-review) has the details.
+
 ## Cost and privacy
 
 - **Your session stays on your machine.** The web view listens on `127.0.0.1` only, the last state of the five most recent sessions is kept in `~/.claude/agentmon-live/history/` for your account alone, and what AgentMon learns is kept in Claude Code's local plugin store. Secrets are masked before they are shown.
@@ -262,7 +260,7 @@ Ask Claude for a view of your own: "make a cost view, hide the log, orange accen
 - **One optional model call.** Before Claude stops, Fable, a second model, may check that every part of your request got an answer and that nothing you did not ask for got built: a small call with about 12,000 characters of session text, at most 30 per session by default. Set `advisorMode` to `gate` for no model calls at all.
 - **Metrics only when you ask.** With `AGENTMON_OTLP=1` the server sends numbers to your OpenTelemetry endpoint, such as Grafana Cloud or a Datadog Agent: done gate results, check results, where turn time went, failed calls, Codex and Kiro Crew usage. No prompt, command or path goes with them. See the [guide](docs/guide.md#send-to-datadog-or-grafana-cloud).
 - **A message only where you point it.** With `notifyUrl` set, that address gets a short text when a call waits for your approval (the tool's name) or a turn ends (the done gate's result and the first 40 characters of your prompt, secrets masked). Unset, nothing is sent.
-- **One network check.** It asks GitHub for the latest release. No session data goes with it.
+- **One network check.** It asks GitHub for the latest release. No session data goes with it. The Review page also lists a GitHub project's PRs through your own `gh` login, if you have one; `AGENTMON_REVIEW_GITHUB=off` stops it.
 - **Feedback only when you send it.** `feedback` (`b`) drafts a prompt and sends nothing. Claude writes the feedback and hands it to the pane, where you read it. `send` (`y`) posts it without your name or address to the makers' feedback service: the text, the AgentMon Live and Claude Code versions, and the language. A problem or an idea can go to GitHub as an issue instead, from a link that opens it filled in. `cancel` (`n`) drops it. `from` (`w`) names you: it adds an install ID the mod made itself and, if you set the option `feedbackIdentity`, your email or handle. Sent feedback cannot be deleted from the mod; the option `feedback: off` removes the feature. Every tenth session, and after the first `investigate` of a session, a button asks for a GitHub star; `feedback: off` hides it too. With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set there is no `send`; `AGENTMON_FEEDBACK_URL` sends to another address.
 
 To remove it: `claude plugin uninstall agentmon-live`.

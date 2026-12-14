@@ -222,10 +222,54 @@ export function findChecks(command: string, isEvery = false): { kind: CheckKind;
   return found
 }
 
+// A shell line without its heredocs: from `<<TAG` to the line that holds TAG alone, that line included, its newline kept.
+// An opener with no such line stays. One pass over the lines with each tag's closing lines looked up, so many
+// unterminated `<<A` stay linear; a lazy regex over the rest of the text for each of them took seconds on some engines.
+export function dropHeredocs(text: string): string {
+  const lines = text.split('\n')
+  const closers = new Map<string, number[]>()
+  lines.forEach((l, i) => {
+    const tag = l.trim()
+    if (/^\w+$/.test(tag)) closers.set(tag, [...(closers.get(tag) ?? []), i])
+  })
+  // The first closing line of `tag` after line `i`.
+  const closerAfter = (tag: string, i: number): number | undefined => {
+    const at = closers.get(tag)
+    if (!at) return undefined
+    let lo = 0
+    let hi = at.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (at[mid]! > i) hi = mid
+      else lo = mid + 1
+    }
+    return at[lo]
+  }
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!
+    let cut: { at: number; to: number } | undefined
+    for (const m of line.matchAll(/<<-?[ \t]*(['"]?)(\w+)\1/g)) {
+      const to = closerAfter(m[2]!, i)
+      if (to !== undefined) {
+        cut = { at: m.index, to }
+        break
+      }
+    }
+    if (!cut) {
+      out.push(line)
+      continue
+    }
+    out.push(line.slice(0, cut.at))
+    i = cut.to
+  }
+  return out.join('\n')
+}
+
 // The commands a shell line runs, each with where it ends in `blank`: heredoc bodies dropped, quoted text blanked, a backslash-newline joined.
 function partsOf(command: string): { blank: string; parts: { head: string; part: string; end: number }[] } {
-  // The heredoc regex is quadratic on many unterminated `<<A`; a real command never needs more than this.
-  const plain = command.slice(0, 20_000).replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2\s*(?=\n|$)/g, '').replace(/\\\n/g, '  ')
+  // A real command never needs more than this.
+  const plain = dropHeredocs(command.slice(0, 20_000)).replace(/\\\n/g, '  ')
   // Quoted text turns to spaces of the same length, so a part found in `blank` is cut from `plain` at the same place.
   const blank = plain.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, q => q[0] + ' '.repeat(q.length - 2) + q[0])
   const parts: { head: string; part: string; end: number }[] = []

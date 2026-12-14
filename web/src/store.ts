@@ -5,9 +5,12 @@ import { keepEvents, keptEvents } from './events.ts'
 import { DEFAULT_VIEW } from './flow.ts'
 import { parseIds } from './format.ts'
 import { fill } from './kpi.ts'
+import { repoFor, type RepoItem, type ReviewIndex } from './review.ts'
 import { currentOf, quietIds, sessionOfSlot, SILENT_MS, silentIds, staysAway, withLive, withoutSessions, withSnapshot, type SessionState } from './sessions.ts'
 
 export { currentOf }
+
+export const isReviewDemo = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-review-demo')
 
 const PICK_KEY = 'agentmon-live-session'
 const THEME_KEY = 'agentmon-live-theme'
@@ -16,6 +19,7 @@ const COLLAPSED_KEY = 'agentmon-live-collapsed'
 const EVENTS_KEY = 'agentmon-live-events'
 const PASS_KEY = 'agentmon-live-pass'
 const VIEW_KEY = 'agentmon-live-view'
+const REPO_KEY = 'agentmon-live-repo'
 const KEEP_EVENT_SESSIONS = 10
 const THEME_FADE_MS = 200
 const NOTICE_MS = 2500
@@ -31,6 +35,9 @@ export type Theme = 'auto' | 'dark' | 'light'
 // A row of the calls table or the waterfall, for the drawer.
 export type Detail = Omit<Call, 'view'> & { view: string; ms?: number }
 export type { Trend } from './sessions.ts'
+// The Review page's state: the projects the server found, the one shown and its history. `failed` holds why it could not be read.
+// `indexes` holds every project read, for the overview across them; `index` is the one shown.
+export type Review = { repos: RepoItem[] | null; repoId: string; index: ReviewIndex | null; indexes: Record<string, ReviewIndex>; period: string; isLoading: boolean; isFailed: boolean }
 export type State = SessionState & {
   isDown: boolean
   // The server took this browser for another account's.
@@ -48,6 +55,9 @@ export type State = SessionState & {
   // The view files the server read, and the one on screen ('' for the default page).
   views: ViewList
   viewName: string
+  // The live sessions, or the project review.
+  mode: 'live' | 'review'
+  review: Review
 }
 
 function load(key: string): string | null {
@@ -88,6 +98,8 @@ let state: State = {
   isPaletteOpen: false,
   views: { views: [], active: '' },
   viewName: load(VIEW_KEY) ?? '',
+  mode: typeof location !== 'undefined' && location.hash === '#review' ? 'review' : 'live',
+  review: { repos: null, repoId: load(REPO_KEY) ?? '', index: null, indexes: {}, period: '', isLoading: false, isFailed: false },
 }
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
@@ -289,8 +301,53 @@ function received(id: string, snapshot: WebSnapshot, age = 0): void {
 
 // The session applies it within a second and says so in its next snapshot, which moves the button.
 export function requestPane(id: string, isOpen: boolean): void {
+  if (isReviewDemo) return
   void fetch(`pane/${encodeURIComponent(id)}/${isOpen ? 'open' : 'close'}`, { method: 'POST', headers: { 'x-agentmon-pass': pass } }).catch(() => undefined)
 }
+
+const setReview = (patch: Partial<Review>) => set({ review: { ...state.review, ...patch } })
+
+// The address keeps the page, so a reload or a link from `/agentmon review` opens it.
+export function setMode(mode: State['mode']): void {
+  if (isReviewDemo && mode === 'live') return
+  if (mode === state.mode) return
+  history.replaceState(null, '', location.pathname + location.search + (mode === 'review' ? '#review' : ''))
+  set({ mode })
+  if (mode === 'review') void loadRepos()
+}
+
+async function getJson<T>(path: string): Promise<T | undefined> {
+  const r = await fetch(path, { headers: { 'x-agentmon-pass': pass } }).catch(() => undefined)
+  return r?.ok ? ((await r.json().catch(() => undefined)) as T | undefined) : undefined
+}
+
+export async function loadRepos(): Promise<void> {
+  setReview({ isLoading: true, isFailed: false })
+  const got = await getJson<{ repos: RepoItem[] }>('reviews')
+  if (!got) return setReview({ isLoading: false, isFailed: true })
+  const repoId = repoFor(got.repos, currentOf(state)?.session.id, state.review.repoId)
+  setReview({ repos: got.repos, repoId })
+  if (!repoId) return setReview({ isLoading: false })
+  await loadReview(repoId)
+  // The others after the one shown, for the overview; each arrives on its own.
+  // shortcut: the first twelve projects, add paging to the overview if people review more at once.
+  await Promise.all(got.repos.filter(r => r.id !== repoId).slice(0, 11).map(async r => {
+    const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(r.id)}`)
+    if (index) setReview({ indexes: { ...state.review.indexes, [r.id]: index } })
+  }))
+}
+
+export async function loadReview(repoId: string): Promise<void> {
+  save(REPO_KEY, repoId)
+  const isOther = repoId !== state.review.index?.repo.id
+  setReview({ repoId, isLoading: true, isFailed: false, ...(isOther ? { index: state.review.indexes[repoId] ?? null } : {}) })
+  const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(repoId)}`)
+  // A later choice won: this answer is for a project no longer shown.
+  if (state.review.repoId !== repoId) return
+  setReview(index ? { index, indexes: { ...state.review.indexes, [repoId]: index }, isLoading: false } : { isLoading: false, isFailed: true })
+}
+
+export const setPeriod = (period: string) => setReview({ period })
 
 // What lets this tab read: the server gives it to a browser of its own account, or for the one-time code in the address a session opened.
 // Kept for a later visit where only the code can get it; in this page's own storage, which no other port's page reads.
@@ -309,6 +366,11 @@ async function enter(): Promise<void> {
 }
 
 export function connect(): void {
+  if (isReviewDemo) {
+    if (state.mode === 'review') void loadRepos()
+    else setMode('review')
+    return
+  }
   let build: string | undefined
   let lastEventAt = Date.now()
   const open = () => {
@@ -350,6 +412,7 @@ export function connect(): void {
     void enter().then(() => {
       events = open()
       askSlot()
+      if (state.mode === 'review' && !state.review.isLoading) void loadRepos()
     })
   reopen()
   setInterval(() => {
@@ -373,3 +436,6 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
   // The clocks stood still while hidden.
   tick()
 })
+
+// A link to `#review` on an open page, or the back button, changes only the hash.
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => setMode(location.hash === '#review' ? 'review' : 'live'))

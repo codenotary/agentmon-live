@@ -1,6 +1,6 @@
 import * as Select from '@radix-ui/react-select'
 import { Fragment, useMemo } from 'react'
-import { Check, ChevronDown, Command, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
+import { Activity, BookOpen, Check, ChevronDown, Command, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
 
 import type { WebSnapshot } from '../../types/index'
 import { attentionTone, dur, sessionNames, stateOf, time } from './format.ts'
@@ -8,7 +8,7 @@ import { toneVar } from './ui/Pill.tsx'
 import { fill } from './kpi.ts'
 import { labelsOf, type Page } from './labels.ts'
 import { shapeView } from './view.ts'
-import { chooseView, dismissQuiet, hasNoSignal, pick, quietSessions, requestPane, set, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
+import { chooseView, dismissQuiet, hasNoSignal, isReviewDemo, pick, quietSessions, requestPane, set, setMode, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
 
 const NEXT: Record<Theme, Theme> = { auto: 'dark', dark: 'light', light: 'auto' }
 
@@ -151,7 +151,12 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         {gate ? <span className={`font-mono text-[11px] whitespace-nowrap ${gate.ok ? 'text-good' : 'text-warn'}`} title={gate.text || undefined} data-testid="gate-chip">{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</span> : null}
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
         <div className="ml-auto flex min-w-0 items-center gap-2">
-          {st.views.views.length ? <ViewPicker p={p} /> : null}
+          {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
+          {isReviewDemo ? null : st.mode === 'live' ? (
+            <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
+          ) : (
+            <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('live')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>
+          )}
           {live?.isPaneOpen === undefined ? null : (
             <button type="button" className="icon-btn" aria-pressed={live.isPaneOpen} aria-label={live.isPaneOpen ? p.paneHide : p.paneShow} title={live.isPaneOpen ? p.paneHide : p.paneShow} data-testid="pane-toggle" onClick={() => requestPane(live.session.id, !live.isPaneOpen)}>
               {live.isPaneOpen ? <PanelRightClose size={14} aria-hidden /> : <PanelRightOpen size={14} aria-hidden />}

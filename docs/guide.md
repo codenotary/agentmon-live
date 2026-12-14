@@ -37,6 +37,7 @@ Languages: English (default), German, French, Spanish, Chinese and Japanese.
 | `/agentmon details` | Shows cut-off texts whole (`d` in the pane) |
 | `/agentmon steps <category>` | Shows one category of the turn steps alone in the pane: `you`, `model`, `shell`, `files`, `web`, `browser`, `agents`, `skills`, `hooks`, `mcp` or `memory`. `/agentmon steps` shows all again |
 | `/agentmon open` | Opens the web view in your browser (`o` in the pane; see Web view) |
+| `/agentmon review` | Opens the web view on its Review page (see Project review) |
 | `/agentmon learn [dir]` | Learns from this project's past transcripts (or the `.jsonl` files in `dir`) |
 | `/agentmon memory` | Checks the memory and instruction files now and lists what it found: paths that no longer exist (absolute, `~/` and project-relative; `/tmp` is skipped), a memory with no `name` or `description`, a `description` that needs quotes, names used twice, `MEMORY.md` out of step, oversized or copied content |
 | `/agentmon bench` | Compares this project's sessions with and without the mod, and the last 7 days |
@@ -169,6 +170,30 @@ With no desktop session there, the server still listens on the remote machine, s
 ```sh
 ssh -L 47311:127.0.0.1:47311 <user>@<host>
 ```
+
+### Project review
+
+**Review** in the web view's top bar, or `/agentmon review`, swaps the live sessions for a review of a project's history; **Live sessions** goes back, and the address (`#review`) keeps the page over a reload. It works with no session running.
+
+- **Which projects.** The git projects that the live and recently ended sessions work in, and those of past sessions AgentMon recorded, each once however many worktrees it has. The page opens on the shown session's project. The server finds them from the sessions' folders; the page never sends a path.
+- **What it reads.** The first-parent history of `main` (else `master`, else what is checked out), the newest 2000 commits, pinned to the commit shown at the bottom. A GitHub merge commit or a subject ending in `(#n)` counts as a PR, titled by the PR's title. Version bumps, releases and merges of the base branch are folded away and counted. Each change names the first tag that contains it, or *not released yet*; a tag made on a release branch counts for the commits that branch left `main` from. A new tag shows at the next reload, with no new commit. A tag shows the change is in the codebase; deployment and use are unknown, and the page says so.
+- **The page.** A card per project; a hero with the story's title and lead and a trail of chips, **Full story** and one per month (`01 · Oct`), where a month shows its first chapter; the chapters on a timeline, each with **Evidence**; **What we achieved** beside them, with the open question; and **All changes in this period** below. Each change opens its evidence chain: the PR or commit it entered the branch through, the first release that has it, and *deployment unknown*.
+- **Behind the work.** Six tiles for the period, each from its own source; a source with no data shows a dash and says why, never 0.
+  - *Pull requests*: opened, merged, closed unmerged and still open, from GitHub through `gh pr list` with your own `gh` login, the newest 1000, asked at most every ten minutes per project. Without `gh`, not logged in, a project not on GitHub, or `AGENTMON_REVIEW_GITHUB=off`, it shows the PRs merged, from git.
+  - *Commits*: every commit on the branch, merges left out, and the lines they added and removed, the newest 5000.
+  - *Releases*: the tags first reached in the period.
+  - *Review decisions*: of the PRs merged in the period, how many GitHub records as approved and how many with changes requested.
+  - *Done gate decisions*: how often the done gate let Claude stop and how often it sent Claude back, and the share of prompts that edited code whose change was checked after the last edit.
+  - *Agent sessions*: sessions, prompts, failed calls and recorded cost.
+  The last two come from the sessions AgentMon recorded with learning on: after each turn the mod writes the project's session counts to `~/.claude/agentmon-live/work/<hash of the folder>.json` (`AGENTMON_WORK` for the server to read another folder), numbers only, no prompt, path or name. Work from before that, or without AgentMon, is not counted.
+- **Cost over time.** Under the tiles, the recorded session cost as bars, per day (a month, or up to nine weeks) or per week from Monday, on one axis; below, one row each for releases, PRs merged and other commits on the same days. A session's whole cost counts on the day it started. Hover a day for its numbers; **Show as a table** lists every day that has any. Without recorded sessions the bars stay empty and the rows still show.
+- **Across all projects.** With more than one project, a box above the project cards lists each with its merged PRs, commits and releases, and the same tiles added up across them. Click a project to open it. The first twelve projects count. The PR tiles add up GitHub's numbers only when every project has them; otherwise they show the PRs merged, from git, for all.
+- **Periods.** Full history, a year (**2026 Wrapped**: the year's numbers under the story's lead, titled *2026 in code*), or one of the last twelve months with work in any project, by the committer date in its own time zone.
+- **Links.** To the project's GitHub page only, from `origin`, with any user name or token taken out; another host shows plain ids.
+- **The story.** Ask Claude in the project to "write the project review". Through the `agentmon-review` skill it runs `node <plugin root>/server/review-check.mjs index`, reads the changes, and writes `~/.claude/agentmon-live/reviews/<project id>.json`: a title, a lead, chapters with a body, an *achieved* line and the PRs (`#20`) or commits they cite, and an open question. A chapter shows in every month one of its changes landed in. The page leaves out a chapter that cites nothing of this history and lists what it left out under **Left out of the review file**; `review-check.mjs check` prints the same. Text only, at most 64 KB.
+- **Where it opens.** On this computer only: the Review routes need the tab's pass, are not sent on the live stream, and Kiro Crew's gateway cannot reach them.
+- **Print** prints the review without the top bar and the buttons.
+- **Share image** saves the period shown as a 1200×675 PNG to post: the project, the dates, the headline and up to six numbers (PRs merged, commits, lines added and removed, releases, the done gate's send-backs and the share of edits verified), with a *Made with AgentMon Live* line. Never the cost. It is drawn in the browser and saved to your downloads; nothing is uploaded. After the first share or print, the page asks once for a GitHub star, with a link and **Not now**; `feedback: off` turns that off.
 
 ### Custom web views
 
