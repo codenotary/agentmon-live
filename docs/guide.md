@@ -192,6 +192,7 @@ ssh -L 47311:127.0.0.1:47311 <user>@<host>
 - **The story.** Ask Claude in the project to "write the project review". Through the `agentmon-review` skill it runs `node <plugin root>/server/review-check.mjs index`, reads the changes, and writes `~/.claude/agentmon-live/reviews/<project id>.json`: a title, a lead, chapters with a body, an *achieved* line and the PRs (`#20`) or commits they cite, and an open question. A chapter shows in every month one of its changes landed in. The page leaves out a chapter that cites nothing of this history and lists what it left out under **Left out of the review file**; `review-check.mjs check` prints the same. Text only, at most 64 KB.
 - **Where it opens.** On this computer only: the Review routes need the tab's pass, are not sent on the live stream, and Kiro Crew's gateway cannot reach them.
 - **Print** prints the review without the top bar and the buttons.
+- **Share image** saves the period shown as a 1200×675 PNG to post: the project, the dates, the headline and up to six numbers (PRs merged, commits, lines added and removed, releases, the done gate's send-backs and the share of edits verified), with a *Made with AgentMon Live* line. Never the cost. It is drawn in the browser and saved to your downloads; nothing is uploaded.
 
 ### Custom web views
 

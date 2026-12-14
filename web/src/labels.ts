@@ -251,7 +251,15 @@ export const PAGE_EN = {
   "reviewSessionsLine": "{turns} prompts · {errors} failed calls",
   "reviewCost": "${usd} recorded cost",
   "reviewNoWork": "No AgentMon session recorded in this period.",
-  "reviewWorkNote": "Recorded where AgentMon ran with learning on; earlier work is not counted."
+  "reviewWorkNote": "Recorded where AgentMon ran with learning on; earlier work is not counted.",
+  "reviewShare": "Share image",
+  "reviewShareHint": "Save this period as a picture to post",
+  "reviewShareFailed": "The picture could not be made in this browser.",
+  "reviewCardPrs": "PRs merged",
+  "reviewCardLines": "Lines added / removed",
+  "reviewCardSentBack": "Sent back by the done gate",
+  "reviewCardVerified": "Edits verified",
+  "reviewMadeWith": "Made with AgentMon Live"
 }
 
 export type Page = typeof PAGE_EN

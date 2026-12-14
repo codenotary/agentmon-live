@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,12 +9,44 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeGithub, makeRepos, parseActivity, parseLog, parsePrs, readIndex, readReview, readWork, repoOf, shapeReview, shapeRows, webOf } from '../../server/review.mjs'
-import { addStats, chaptersIn, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
+import { addStats, cardFile, cardOf, chaptersIn, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
 const CHECK = join(HERE, '../../server/review-check.mjs')
 const hasGit = spawnSync('git', ['--version']).status === 0
+
+test('static Review demo ships the page and public git evidence without session data', { skip: !hasGit }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agentmon-demo-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  execFileSync(process.execPath, [join(HERE, '../../scripts/review-demo.mjs'), dir], {
+    env: { ...process.env, AGENTMON_REVIEW_GITHUB: 'off' },
+  })
+  const read = file => readFileSync(join(dir, file), 'utf8')
+  assert.match(read('index.html'), /data-review-demo/)
+  for (const file of ['app.js', 'vendor.js', 'app.css', 'favicon.ico']) assert.ok(read(file).length)
+  const fonts = [...read('app.css').matchAll(/url\(["']?(fonts\/[^"')]+)/g)]
+  assert.ok(fonts.length)
+  for (const [, font] of fonts) assert.ok(read(font).length)
+  const json = file => {
+    const text = read(file)
+    assert.doesNotMatch(text, /Users|[a-z]:[\\\/](?!\/)|\\\\|(?:^|[\s"])\/(?:[\w.-]+\/|home\b|tmp\b|var\b|mnt\b|opt\b)/i)
+    return JSON.parse(text)
+  }
+  const [repo] = json('reviews').repos
+  assert.match(repo.id, /^[a-f0-9]{16}$/)
+  assert.deepEqual(repo.sessions, [])
+  const index = json('review/' + repo.id)
+  assert.equal(index.repo.id, repo.id)
+  assert.deepEqual(index.work, [])
+  assert.equal(index.prs, undefined)
+  assert.ok(index.story.chapters.length)
+  for (const chapter of index.story.chapters) {
+    assert.ok(chapter.evidence.length)
+    for (const sha of chapter.evidence) assert.ok(index.entries.some(e => e.sha === sha))
+  }
+})
+
 const children = []
 after(() => {
   for (const c of children) c.kill()
@@ -290,6 +322,34 @@ test('stats come from each source that has data, by period, and add up across pr
   assert.equal(mixed.gh, undefined)
   assert.equal(mixed.merged, 4)
   assert.equal(addStats([statsOf(index, '2026-11')]).gh.merged, 1)
+})
+
+test('the share card shows the numbers each source has, never the cost, and wraps and names safely', () => {
+  const labels = { prs: 'PRs merged', commits: 'Commits', lines: 'Lines', releases: 'Releases', sentBack: 'Sent back', verified: 'Verified', mark: 'Made with AgentMon Live' }
+  const full = { projects: 1, merged: 3, releases: ['v1', 'v2'], reverts: 0, commits: 516, added: 125774, removed: 15909, gh: { created: 9, merged: 8, closed: 0, open: 1, approved: 2, changes: 0 }, work: { sessions: 4, turns: 30, passed: 20, blocks: 7, editTurns: 10, verified: 7, errors: 1, usd: 99.5 } }
+  const card = cardOf({ project: 'widget', span: 'Nov 3 – Dec 2, 2026', title: 'Counting', lead: 'It counts.', stats: full, lang: 'en', labels })
+  assert.equal(card.lead, 'It counts.')
+  assert.deepEqual(card.tiles, [
+    { value: '8', label: 'PRs merged' },
+    { value: '516', label: 'Commits' },
+    { value: '+125.8K −15.9K', label: 'Lines' },
+    { value: '2', label: 'Releases' },
+    { value: '7', label: 'Sent back' },
+    { value: '70%', label: 'Verified' },
+  ])
+  assert.ok(!JSON.stringify(card).includes('99.5'))
+  // Git alone: the merged PRs from git, no lines, done gate or verified share.
+  const bare = cardOf({ project: 'w', span: '', title: 't', stats: { projects: 1, merged: 3, releases: [], reverts: 0 }, lang: 'en', labels })
+  assert.deepEqual(bare.tiles.map(t => t.value), ['3', '0'])
+  assert.equal(compact(1500, 'de'), '1500')
+  const measure = s => s.length
+  assert.deepEqual(wrapText(measure, 'one two three four', 9, 3), ['one two', 'three', 'four'])
+  assert.deepEqual(wrapText(measure, 'one two three four five', 9, 2), ['one two', 'three…'])
+  assert.deepEqual(wrapText(measure, 'incomprehensibilities', 8, 1), ['incompr…'])
+  assert.deepEqual(wrapText(measure, '', 8, 2), [])
+  assert.equal(cardFile('agentmon-live', '2026-11'), 'agentmon-live-review-2026-11.png')
+  assert.equal(cardFile('../my repo', ''), 'my-repo-review.png')
+  assert.equal(cardFile('***', ''), 'project-review.png')
 })
 
 // The server's routes, as the page asks them.

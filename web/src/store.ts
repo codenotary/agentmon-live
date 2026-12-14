@@ -10,6 +10,8 @@ import { currentOf, quietIds, sessionOfSlot, SILENT_MS, silentIds, staysAway, wi
 
 export { currentOf }
 
+export const isReviewDemo = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-review-demo')
+
 const PICK_KEY = 'agentmon-live-session'
 const THEME_KEY = 'agentmon-live-theme'
 const COLLAPSED_KEY = 'agentmon-live-collapsed'
@@ -299,6 +301,7 @@ function received(id: string, snapshot: WebSnapshot, age = 0): void {
 
 // The session applies it within a second and says so in its next snapshot, which moves the button.
 export function requestPane(id: string, isOpen: boolean): void {
+  if (isReviewDemo) return
   void fetch(`pane/${encodeURIComponent(id)}/${isOpen ? 'open' : 'close'}`, { method: 'POST', headers: { 'x-agentmon-pass': pass } }).catch(() => undefined)
 }
 
@@ -306,6 +309,7 @@ const setReview = (patch: Partial<Review>) => set({ review: { ...state.review, .
 
 // The address keeps the page, so a reload or a link from `/agentmon review` opens it.
 export function setMode(mode: State['mode']): void {
+  if (isReviewDemo && mode === 'live') return
   if (mode === state.mode) return
   history.replaceState(null, '', location.pathname + location.search + (mode === 'review' ? '#review' : ''))
   set({ mode })
@@ -362,6 +366,11 @@ async function enter(): Promise<void> {
 }
 
 export function connect(): void {
+  if (isReviewDemo) {
+    if (state.mode === 'review') void loadRepos()
+    else setMode('review')
+    return
+  }
   let build: string | undefined
   let lastEventAt = Date.now()
   const open = () => {

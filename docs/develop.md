@@ -42,6 +42,9 @@ The server has no build step. The page does: its source is in `web/` (React, Tai
 cd web && npm ci && npm run build
 ```
 
+To rebuild the [Review demo](https://codenotary.github.io/agentmon-live/review/), build the page above, then run `node scripts/review-demo.mjs` from the repo root with the full history of main.
+It writes `docs/review/` from Git and the public story in `scripts/review-demo/`, adding PR counts when `gh` answers. Set `AGENTMON_REVIEW_GITHUB=off` to skip that lookup.
+
 To draw the page from the fixture, with no session:
 
 ```sh

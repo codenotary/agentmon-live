@@ -193,3 +193,70 @@ export function periodsAcross(indexes: readonly ReviewIndex[]): string[] {
   }
   return [...months].filter(m => /^\d{4}-\d{2}$/.test(m)).sort().reverse().slice(0, KEEP_PERIODS)
 }
+
+// The share image's text: who, when, the headline, and up to six numbers. Cost is left out: a shared picture should not tell what the work cost.
+export type CardLabels = { prs: string; commits: string; lines: string; releases: string; sentBack: string; verified: string; mark: string }
+export type Card = { project: string; span: string; title: string; lead?: string; tiles: { value: string; label: string }[]; mark: string }
+
+// 125774 → "125.8k", in the page's language.
+export function compact(n: number, lang: string): string {
+  try {
+    return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+  } catch {
+    return String(n)
+  }
+}
+
+export function cardOf(a: { project: string; span: string; title: string; lead?: string; stats: Stats; lang: string; labels: CardLabels }): Card {
+  const { stats: s, lang, labels: l } = a
+  const tiles: Card['tiles'] = [{ value: compact(s.gh?.merged ?? s.merged, lang), label: l.prs }]
+  if (s.commits !== undefined) tiles.push({ value: compact(s.commits, lang), label: l.commits })
+  if (s.added !== undefined && (s.added || s.removed)) tiles.push({ value: `+${compact(s.added, lang)} −${compact(s.removed ?? 0, lang)}`, label: l.lines })
+  tiles.push({ value: compact(s.releases.length, lang), label: l.releases })
+  if (s.work) {
+    tiles.push({ value: compact(s.work.blocks, lang), label: l.sentBack })
+    if (s.work.editTurns) tiles.push({ value: `${Math.round((s.work.verified / s.work.editTurns) * 100)}%`, label: l.verified })
+  }
+  return { project: a.project, span: a.span, title: a.title, ...(a.lead ? { lead: a.lead } : {}), tiles: tiles.slice(0, 6), mark: l.mark }
+}
+
+// Words into lines no wider than `width` by `measure`, at most `max`; the last one ends in … when text is left over. A word wider than a line is cut.
+export function wrapText(measure: (s: string) => number, text: string, width: number, max: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  const words = text.split(/\s+/).filter(Boolean)
+  for (let i = 0; i < words.length; i += 1) {
+    const next = line ? `${line} ${words[i]}` : words[i]!
+    if (measure(next) <= width) {
+      line = next
+      continue
+    }
+    if (line) lines.push(line)
+    line = words[i]!
+    if (lines.length === max) {
+      line = ''
+      const last = lines.pop()!
+      lines.push(fitEnd(measure, `${last}…`, width))
+      return lines
+    }
+  }
+  if (line) lines.push(fitEnd(measure, line, width))
+  if (lines.length > max) {
+    const kept = lines.slice(0, max)
+    kept[max - 1] = fitEnd(measure, `${kept[max - 1]}…`, width)
+    return kept
+  }
+  return lines
+}
+
+function fitEnd(measure: (s: string) => number, text: string, width: number): string {
+  let s = text
+  while (s.length > 1 && measure(s) > width) s = `${s.replace(/…$/, '').slice(0, -1).trimEnd()}…`
+  return s
+}
+
+// "agentmon-live-review-2026-11.png", or "…-review.png" for the full story; only letters, digits, dots and dashes.
+export function cardFile(project: string, period: string): string {
+  const name = project.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'project'
+  return `${name}-review${period ? `-${period}` : ''}.png`
+}

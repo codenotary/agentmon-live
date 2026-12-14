@@ -1,9 +1,10 @@
-import { ExternalLink, Printer } from 'lucide-react'
+import { ExternalLink, ImageDown, Printer } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { addStats, changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
+import { addStats, cardFile, cardOf, changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
+import { saveCard } from '../shareCard.ts'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
 // shortcut: a long period lists its first 60 changes until asked for all; page the list if a project merges far more.
@@ -212,6 +213,12 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
   const title = lead?.title ?? (period ? monthName(period, lang) : (index?.story?.title ?? index?.repo.name ?? ''))
   const summaryText = lead?.achieved ?? (period ? '' : (index?.story?.lead ?? p.reviewStoryHint))
   const achieved = chapters.flatMap(c => (c.achieved ? [c.achieved] : []))
+  const [isShareFailed, setShareFailed] = useState(false)
+  const share = async () => {
+    if (!index || !projectStats) return
+    const card = cardOf({ project: index.repo.name, span: spanOf(entries, lang), title, lead: summaryText === p.reviewStoryHint ? undefined : summaryText, stats: projectStats, lang, labels: { prs: p.reviewCardPrs, commits: p.reviewCommits, lines: p.reviewCardLines, releases: p.reviewReleases, sentBack: p.reviewCardSentBack, verified: p.reviewCardVerified, mark: p.reviewMadeWith } })
+    setShareFailed(!(await saveCard(card, look, cardFile(index.repo.name, period)).catch(() => false)))
+  }
 
   return (
     <div className="review fade-in flex min-w-0 flex-col" data-testid="review">
@@ -220,7 +227,12 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
           <div className="rv-eyebrow">{p.reviewEyebrow}</div>
           <h1 className="rv-title">{p.reviewHeading}</h1>
         </div>
-        {index ? <button type="button" className="rv-primary no-print" onClick={() => window.print()}><Printer size={14} aria-hidden />{p.reviewPrint}</button> : null}
+        {index ? (
+          <div className="no-print flex flex-wrap gap-2">
+            <button type="button" className="rv-ghost" title={p.reviewShareHint} onClick={() => void share()} data-testid="review-share"><ImageDown size={14} aria-hidden />{p.reviewShare}</button>
+            <button type="button" className="rv-primary" onClick={() => window.print()}><Printer size={14} aria-hidden />{p.reviewPrint}</button>
+          </div>
+        ) : null}
       </div>
 
       {all.length > 1 ? <Overview indexes={all} period={period} p={p} onPick={id => void loadReview(id)} /> : null}
@@ -241,6 +253,7 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
         </div>
       ) : null}
 
+      {isShareFailed ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad no-print" role="status">{p.reviewShareFailed}</div> : null}
       {isFailed ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad" role="status">{p.reviewFailed}</div> : null}
       {repos && repos.length === 0 ? <p className="panel px-5 py-8 text-center text-ink-2">{p.reviewNone}</p> : null}
       {isLoading && !index ? <p className="text-[13px] text-ink-3" role="status">{p.reviewLoading}</p> : null}

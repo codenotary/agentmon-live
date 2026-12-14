@@ -327,6 +327,9 @@ html.theme-fade, html.theme-fade * { transition: background-color .15s, color .1
 /* Fixed colours, not --signal: white on the dark theme's bright orange would fall below 4.5:1. */
 .rv-primary { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid #a83d14; border-radius: 8px; background: #b84b1f; color: #fff; font-weight: 650; font-size: 14px; cursor: pointer; }
 .rv-primary:hover { background: #9c3c15; }
+.rv-ghost { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong, var(--line)); border-radius: 8px; background: var(--surface); color: var(--heading); font-weight: 650; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.rv-ghost:hover { border-color: var(--signal); }
+.rv-ghost:focus-visible { outline: 2px solid var(--signal-bright); outline-offset: 2px; }
 .rv-primary:focus-visible { outline: 2px solid var(--signal-bright); outline-offset: 2px; }
 .rv-books { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; margin: 16px 0 0; }
 .rv-books button { position: relative; display: flex; flex-direction: column; align-items: start; gap: 1px; padding: 13px 14px 13px 60px; text-align: left; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--ink); cursor: pointer; transition: transform .2s, box-shadow .2s; }

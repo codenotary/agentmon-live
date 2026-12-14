@@ -4,11 +4,9 @@
 
 <h1 align="center">AgentMon Live</h1>
 
-<p align="center"><b>Your agent said "done". AgentMon checked.</b></p>
+<p align="center"><b>Your agent said done. AgentMon checked.</b></p>
 
-<p align="center">A Claude Code plugin that checks the work before the turn ends, and sends it back on failed checks, stale test results or test runs that selected no tests.</p>
-
-<p align="center">It also shows every Claude Code, Codex and Kiro Crew session live, beside the chat or in one browser.</p>
+<p align="center">At month’s end, Review uses Git history to show what you built and links every claim to a commit.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcodenotary%2Fagentmon-live%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version" alt="Version">
@@ -16,21 +14,17 @@
   <a href="https://github.com/codenotary/agentmon-live/stargazers"><img src="https://img.shields.io/github/stars/codenotary/agentmon-live?style=social" alt="GitHub stars"></a>
 </p>
 
-<p align="center">Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a>.</p>
+- **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
+- **Live view** shows Claude Code, Codex and Kiro Crew sessions in one browser tab.
+- **Review** lets you pick a month, inspect the commits and download a summary with **Share image**.
+
+<p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Try the Review page in your browser</a> · Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a></p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#how-it-compares">How it compares</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#more">More</a></p>
 
-**Claude says all tests pass? AgentMon checks, and sends the turn back if they don't.** The done gate catches failed checks, stale test results and test runs that selected no tests. Changed assertions and added skips are highlighted for review. Each finished turn gets an attention score from 0 to 100: how much of it you should still look at, and why.
-
 [![AgentMon Live demo: the done gate catches a failing test before Claude stops](docs/demo.png)](https://asciinema.org/a/1270436)
 
-**Press `o` and your session opens in the browser.** See who started whom, what each agent does right now, and where the money goes. [See all of it](#the-web-view).
-
 [![The web view during a session: dials and rulers fill up while the main session starts subagents and the agent flow grows](docs/web/live.gif)](#the-web-view)
-
-You can use the [Codex](#codex) or [Kiro Crew](#kiro-crew) setup without running Claude Code. The browser view needs Node.js.
-
-The done gate, Focus and project learning are Claude Code features. Available monitoring data differs between tools; the installation sections explain what each integration shows.
 
 ## Install
 
@@ -256,7 +250,7 @@ Ask Claude for a view of your own: "make a cost view, hide the log, orange accen
 
 ### Project review
 
-**Review** in the top bar (or `/agentmon review`) shows what a project built, month by month, from its git history: merged PRs and other commits, each linked to its PR or commit and to the first release that has it, with version bumps folded away. **Behind the work** counts the period: PRs opened, merged and closed and their review decisions (from GitHub, through your `gh` login), commits and lines changed, releases, and the done gate's passes and send-backs from the sessions AgentMon recorded. **Across all projects** adds them up for every project at once. It opens with no live session, for the projects your sessions work in. Ask Claude to "write the project review" and it turns that history into a few chapters, each citing the changes behind it; the page drops any claim it cannot trace to a commit. A tag shows a change is in the codebase, never that it was deployed or used. The [guide](docs/guide.md#project-review) has the details.
+**Review** in the top bar (or `/agentmon review`) shows what a project built, month by month, from its git history: merged PRs and other commits, each linked to its PR or commit and to the first release that has it, with version bumps folded away. **Behind the work** counts the period: PRs opened, merged and closed and their review decisions (from GitHub, through your `gh` login), commits and lines changed, releases, and the done gate's passes and send-backs from the sessions AgentMon recorded. **Across all projects** adds them up for every project at once. **Share image** saves the period as a picture to post, without the cost. It opens with no live session, for the projects your sessions work in. Ask Claude to "write the project review" and it turns that history into a few chapters, each citing the changes behind it; the page drops any claim it cannot trace to a commit. A tag shows a change is in the codebase, never that it was deployed or used. The [guide](docs/guide.md#project-review) has the details.
 
 ## Cost and privacy
 

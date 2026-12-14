@@ -8,7 +8,7 @@ import { toneVar } from './ui/Pill.tsx'
 import { fill } from './kpi.ts'
 import { labelsOf, type Page } from './labels.ts'
 import { shapeView } from './view.ts'
-import { chooseView, dismissQuiet, hasNoSignal, pick, quietSessions, requestPane, set, setMode, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
+import { chooseView, dismissQuiet, hasNoSignal, isReviewDemo, pick, quietSessions, requestPane, set, setMode, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
 
 const NEXT: Record<Theme, Theme> = { auto: 'dark', dark: 'light', light: 'auto' }
 
@@ -152,7 +152,7 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
         <div className="ml-auto flex min-w-0 items-center gap-2">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
-          {st.mode === 'live' ? (
+          {isReviewDemo ? null : st.mode === 'live' ? (
             <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
           ) : (
             <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('live')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>

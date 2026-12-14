@@ -1,0 +1,37 @@
+{
+  "chapters": [
+    {
+      "title": "A passing test needed a timestamp",
+      "body": "A test could pass, the agent could edit the code again, and the final answer could still say everything passed. In October, AgentMon began asking Claude to check again when it made that claim without running a check after the last edit. The new self benchmark let developers see how often their sessions included verification.",
+      "achieved": "Challenge unsupported test claims and review verification across Claude sessions.",
+      "evidence": [
+        "6bc5394b97842164795671336fe17070bd7d202e",
+        "8920a10cbb543f5d1ef20cc62c5802de0fb7734d",
+        "963d20b0153921b278b215ca6e9255bd5d758a9a"
+      ]
+    },
+    {
+      "title": "The same question followed developers to other agents",
+      "body": "In November, Kiro Crew chats appeared in the web dashboard. Codex followed the next day. Developers could now follow activity across three tools in one place. The differences mattered. When Kiro hid a check’s exit status, the dashboard showed “unknown”. For Codex, token records made a cost estimate possible.",
+      "achieved": "Follow Claude Code, Kiro Crew and Codex in one web view and inspect Codex cost estimates.",
+      "evidence": [
+        "4da9a5a5fe49a40aa9a3aff8d2dab549501a463a",
+        "d0cc684117bce97907650362f348f48d6e8abe7b",
+        "63110f2ca69022881bd6303791219c85db8a627e"
+      ]
+    },
+    {
+      "title": "The dashboard came to the editor",
+      "body": "Following a session still meant keeping a browser window nearby. In December, a VS Code command put the dashboard in an editor tab. Developers could also opt into a warning before a large idle session’s cache expired and send spending alerts to a notification URL.",
+      "achieved": "Open the dashboard in VS Code and configure cache and spending alerts.",
+      "evidence": [
+        "90ed649db6a362c4ba3b86050f70c7707d08e3d2",
+        "af9df86f21a818c3a1eca4d41f5a2aa05fd18de7",
+        "6685abe447b52204218808d212103534567e8d55"
+      ]
+    }
+  ],
+  "title": "How a check on Claude’s work grew into a dashboard for three agents",
+  "lead": "The project began with a question developers face at the end of a coding session. When the agent says the tests passed, did it check the code after its last edit? By December, developers could follow Claude Code, Kiro Crew and Codex from inside VS Code.",
+  "next": "Can we trace a passing check to the exact revision that shipped? The Git history alone can’t establish that."
+}

@@ -1,0 +1,23 @@
+<!doctype html>
+<html data-review-demo lang="en">
+<head>
+<link rel="icon" href="./favicon.ico">
+<meta name="agentmon-source" content="c02c8e59d3b7f5339e7b4fe218ddc1d3711f73dda32dd1aa1f515bcaa9263942">
+<meta name="agentmon-built" content="16baeb612c75804d7692f8b884498742f2fd3549fe80c609e85836862208d49d">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentMon Live</title>
+<script>
+// Before the first paint, so the theme never flashes the other one. Dark unless a person chose otherwise.
+let t = null
+try { t = localStorage.getItem('agentmon-live-theme') } catch {}
+if (t !== 'auto') document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark'
+</script>
+  <script type="module" crossorigin src="./app.js"></script>
+  <link rel="modulepreload" crossorigin href="./vendor.js">
+  <link rel="stylesheet" crossorigin href="./app.css">
+</head>
+<body>
+<div id="app"></div>
+</body>
+</html>
