@@ -34,7 +34,8 @@ export type Theme = 'auto' | 'dark' | 'light'
 export type Detail = Omit<Call, 'view'> & { view: string; ms?: number }
 export type { Trend } from './sessions.ts'
 // The Review page's state: the projects the server found, the one shown and its history. `failed` holds why it could not be read.
-export type Review = { repos: RepoItem[] | null; repoId: string; index: ReviewIndex | null; period: string; isLoading: boolean; isFailed: boolean }
+// `indexes` holds every project read, for the overview across them; `index` is the one shown.
+export type Review = { repos: RepoItem[] | null; repoId: string; index: ReviewIndex | null; indexes: Record<string, ReviewIndex>; period: string; isLoading: boolean; isFailed: boolean }
 export type State = SessionState & {
   isDown: boolean
   // The server took this browser for another account's.
@@ -96,7 +97,7 @@ let state: State = {
   views: { views: [], active: '' },
   viewName: load(VIEW_KEY) ?? '',
   mode: typeof location !== 'undefined' && location.hash === '#review' ? 'review' : 'live',
-  review: { repos: null, repoId: load(REPO_KEY) ?? '', index: null, period: '', isLoading: false, isFailed: false },
+  review: { repos: null, repoId: load(REPO_KEY) ?? '', index: null, indexes: {}, period: '', isLoading: false, isFailed: false },
 }
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
@@ -322,18 +323,24 @@ export async function loadRepos(): Promise<void> {
   if (!got) return setReview({ isLoading: false, isFailed: true })
   const repoId = repoFor(got.repos, currentOf(state)?.session.id, state.review.repoId)
   setReview({ repos: got.repos, repoId })
-  if (repoId) await loadReview(repoId)
-  else setReview({ isLoading: false })
+  if (!repoId) return setReview({ isLoading: false })
+  await loadReview(repoId)
+  // The others after the one shown, for the overview; each arrives on its own.
+  // shortcut: the first twelve projects, add paging to the overview if people review more at once.
+  await Promise.all(got.repos.filter(r => r.id !== repoId).slice(0, 11).map(async r => {
+    const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(r.id)}`)
+    if (index) setReview({ indexes: { ...state.review.indexes, [r.id]: index } })
+  }))
 }
 
 export async function loadReview(repoId: string): Promise<void> {
   save(REPO_KEY, repoId)
   const isOther = repoId !== state.review.index?.repo.id
-  setReview({ repoId, isLoading: true, isFailed: false, ...(isOther ? { index: null, period: '' } : {}) })
+  setReview({ repoId, isLoading: true, isFailed: false, ...(isOther ? { index: state.review.indexes[repoId] ?? null } : {}) })
   const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(repoId)}`)
   // A later choice won: this answer is for a project no longer shown.
   if (state.review.repoId !== repoId) return
-  setReview(index ? { index, isLoading: false } : { isLoading: false, isFailed: true })
+  setReview(index ? { index, indexes: { ...state.review.indexes, [repoId]: index }, isLoading: false } : { isLoading: false, isFailed: true })
 }
 
 export const setPeriod = (period: string) => setReview({ period })

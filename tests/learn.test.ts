@@ -6,6 +6,7 @@ import { focusList } from '../hooks/insights'
 import { emptyBench, gapKinds } from '../hooks/bench'
 import { LANGUAGES } from '../hooks/i18n'
 import { errSig, KEEP_SESSIONS, learnedItems, newRecord, parseTranscript, shapeLearned, tally, totals, upsert } from '../hooks/learn'
+import { workName, workRows } from '../hooks/learning'
 import { memRules, refsOf } from '../hooks/memcheck'
 import type { Learned, SessionRecord } from '../types'
 import { storeCalls, viewOf } from './fixtures/store'
@@ -541,4 +542,13 @@ test('a turn without a usage breakdown is still saved and keeps the MCP figures'
   const live = viewOf(store).sessions.find(s => s.id === 'live')
   expect(live?.turns).toBe(2)
   expect(live?.mcp).toEqual({ mcp__docs: 3000 })
+})
+
+test('the Review page gets each session as counts only, under a name that hides the folder', () => {
+  const row = { ...emptyBench(true, true), passed: 3, blocks: 1, editTurns: 4, verified: 2, totalUsd: 1.236, id: 's1', at: 5, turns: 6, calls: 20, errors: 1, compactions: 0 }
+  expect(workRows([row])).toEqual([{ at: 5, turns: 6, editTurns: 4, verified: 2, passed: 3, blocks: 1, calls: 20, errors: 1, usd: 1.24 }])
+  expect(workRows([{ ...row, totalUsd: undefined, usd: undefined }])[0]).not.toHaveProperty('usd')
+  expect(workName('D:/development/agentmon-live')).toMatch(/^[0-9a-f]{16}$/)
+  expect(workName('D:/development/agentmon-live')).toBe(workName('D:/development/agentmon-live'))
+  expect(workName('D:/development/agentmon-live')).not.toBe(workName('D:/development/agentmon-livf'))
 })

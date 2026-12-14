@@ -11,7 +11,7 @@ import { codexHome, readCodex, withAgents } from './codex.mjs'
 import { MAX_SNAPSHOT as MAX_BODY, readSpool } from './spool.mjs'
 import { otlpTarget, postOtlp, toOtlp } from './otlp.mjs'
 import { readViews, SHIPPED } from './views.mjs'
-import { makeRepos, readIndex, readReview, reviewsDir } from './review.mjs'
+import { makeGithub, makeRepos, readIndex, readReview, readWork, reviewsDir, workDir } from './review.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const NAME = 'agentmon-live'
@@ -237,6 +237,7 @@ function serve(port, fixture, isOpen) {
 
   // The Review page: projects found from the folders sessions work in, never from a path a page sends.
   const repos = makeRepos()
+  const github = makeGithub()
   const indexes = new Map()
   const cwdOf = json => {
     try {
@@ -245,15 +246,21 @@ function serve(port, fixture, isOpen) {
       return undefined
     }
   }
-  const knownRepos = () => repos([...[...sessions].map(([id, s]) => [id, cwdOf(s.json)]), ...ended.filter(([id]) => !sessions.has(id)).map(([id, s]) => [id, cwdOf(s.json)])])
+  // Live and ended sessions' folders, then those of past sessions the mod recorded.
+  const knownRepos = work => repos([...[...sessions].map(([id, s]) => [id, cwdOf(s.json)]), ...ended.filter(([id]) => !sessions.has(id)).map(([id, s]) => [id, cwdOf(s.json)]), ...work.map(w => [undefined, w.cwd])])
   const answerReview = async (res, path) => {
-    const list = await knownRepos()
+    const work = readWork(workDir())
+    const list = await knownRepos(work)
     if (path === '/reviews') return reply(res, 200, 'application/json', JSON.stringify({ repos: list.map(({ id, name, sessions: ids }) => ({ id, name, sessions: ids })) }))
     const repo = list.find(r => r.id === path.slice('/review/'.length))
     if (!repo) return reply(res, 404, 'text/plain', 'not found')
     const index = await readIndex(repo, indexes)
     if (!index) return reply(res, 404, 'text/plain', 'no history')
-    return reply(res, 200, 'application/json', JSON.stringify({ ...index, ...readReview(reviewsDir(), index) }))
+    // Sessions of every folder of this project, its worktrees included.
+    const rows = []
+    for (const w of work) if ((await repos.find(w.cwd))?.id === repo.id) rows.push(...w.rows)
+    const prs = await github(index, repo.root)
+    return reply(res, 200, 'application/json', JSON.stringify({ ...index, work: rows.sort((a, b) => a.at - b.at), ...(prs ? { prs } : {}), ...readReview(reviewsDir(), index) }))
   }
 
   if (fixture) sessions.set('fixture', { json: JSON.stringify(JSON.parse(readFileSync(fixture, 'utf8'))), at: Infinity })

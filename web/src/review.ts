@@ -4,7 +4,13 @@ export type ReviewEntry = { sha: string; at: string; title: string; pr?: number;
 export type Chapter = { title: string; body: string; achieved?: string; evidence: string[] }
 export type Story = { title?: string; lead?: string; next?: string; chapters: Chapter[] }
 export type ReviewNote = { at: string; kind: string; detail?: string }
-export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[] }
+// A month of commits on the branch, merges left out.
+export type Activity = { commits: number; added: number; removed: number }
+// One AgentMon session of the project, as the mod recorded it: counts only.
+export type WorkRow = { at: number; turns: number; editTurns: number; verified: number; passed: number; blocks: number; calls: number; errors: number; usd?: number }
+// A PR as GitHub lists it.
+export type Pr = { n: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; created: string; merged?: string; closed?: string; decision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' }
+export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[]; activity?: Record<string, Activity>; work?: WorkRow[]; prs?: Pr[] }
 export type RepoItem = { id: string; name: string; sessions: string[] }
 
 // shortcut: the last twelve months with commits as chips, add a date range when someone reviews further back.
@@ -102,4 +108,86 @@ export function shortMonth(period: string, lang: string): string {
   } catch {
     return period
   }
+}
+
+// A session's month, in this browser's time zone.
+export const monthOfTime = (at: number): string => {
+  const d = new Date(at)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+const within = (period: string, month: string | undefined) => month !== undefined && (!period || month === period)
+
+export type Stats = {
+  projects: number
+  // PRs merged into the branch, from its merge commits.
+  merged: number
+  releases: string[]
+  reverts: number
+  // From git's commit log, when the server read it.
+  commits?: number
+  added?: number
+  removed?: number
+  // From GitHub, when `gh` answered: PRs opened, merged and closed unmerged in the period, those still open, and the review decisions of those merged.
+  gh?: { created: number; merged: number; closed: number; open: number; approved: number; changes: number }
+  // From the sessions AgentMon recorded: done-gate passes and send-backs, prompts that edited and of those the verified ones, cost.
+  work?: { sessions: number; turns: number; passed: number; blocks: number; editTurns: number; verified: number; errors: number; usd: number }
+}
+
+// What one project's period came to, from each source that has it; a source with no data stays out.
+export function statsOf(index: ReviewIndex, period: string): Stats {
+  const entries = inPeriod(index.entries, period)
+  const s = summaryOf(entries)
+  const stats: Stats = { projects: 1, merged: s.prs, releases: s.releases, reverts: s.reverts }
+  if (index.activity) {
+    const months = Object.entries(index.activity).filter(([m]) => within(period, m)).map(([, a]) => a)
+    stats.commits = months.reduce((n, a) => n + a.commits, 0)
+    stats.added = months.reduce((n, a) => n + a.added, 0)
+    stats.removed = months.reduce((n, a) => n + a.removed, 0)
+  }
+  if (index.prs) {
+    const prs = index.prs
+    const merged = prs.filter(p => within(period, p.merged?.slice(0, 7)))
+    stats.gh = {
+      created: prs.filter(p => within(period, p.created.slice(0, 7))).length,
+      merged: merged.length,
+      closed: prs.filter(p => p.state === 'CLOSED' && within(period, p.closed?.slice(0, 7))).length,
+      open: prs.filter(p => p.state === 'OPEN' && within(period, p.created.slice(0, 7))).length,
+      approved: merged.filter(p => p.decision === 'APPROVED').length,
+      changes: merged.filter(p => p.decision === 'CHANGES_REQUESTED').length,
+    }
+  }
+  const rows = (index.work ?? []).filter(r => within(period, monthOfTime(r.at)))
+  if (rows.length) {
+    const sum = (k: keyof WorkRow) => rows.reduce((n, r) => n + (r[k] ?? 0), 0)
+    stats.work = { sessions: rows.length, turns: sum('turns'), passed: sum('passed'), blocks: sum('blocks'), editTurns: sum('editTurns'), verified: sum('verified'), errors: sum('errors'), usd: Math.round(sum('usd') * 100) / 100 }
+  }
+  return stats
+}
+
+const plus = (a: number | undefined, b: number | undefined) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0))
+
+// Several projects' stats added up; a source counts where any project has it.
+export function addStats(list: readonly Stats[]): Stats {
+  return list.reduce<Stats>((t, s) => {
+    const gh = t.gh && s.gh ? Object.fromEntries(Object.entries(t.gh).map(([k, v]) => [k, v + s.gh![k as keyof NonNullable<Stats['gh']>]])) as Stats['gh'] : (t.gh ?? s.gh)
+    const work = t.work && s.work ? Object.fromEntries(Object.entries(t.work).map(([k, v]) => [k, Math.round((v + s.work![k as keyof NonNullable<Stats['work']>]) * 100) / 100])) as Stats['work'] : (t.work ?? s.work)
+    const out: Stats = { projects: t.projects + s.projects, merged: t.merged + s.merged, releases: [...t.releases, ...s.releases], reverts: t.reverts + s.reverts }
+    const commits = plus(t.commits, s.commits)
+    if (commits !== undefined) Object.assign(out, { commits, added: plus(t.added, s.added), removed: plus(t.removed, s.removed) })
+    if (gh) out.gh = gh
+    if (work) out.work = work
+    return out
+  }, { projects: 0, merged: 0, releases: [], reverts: 0 })
+}
+
+// Months with any work across the projects, newest first.
+export function periodsAcross(indexes: readonly ReviewIndex[]): string[] {
+  const months = new Set<string>()
+  for (const x of indexes) {
+    for (const e of x.entries) months.add(monthOf(e))
+    for (const m of Object.keys(x.activity ?? {})) months.add(m)
+    for (const r of x.work ?? []) months.add(monthOfTime(r.at))
+  }
+  return [...months].filter(m => /^\d{4}-\d{2}$/.test(m)).sort().reverse().slice(0, KEEP_PERIODS)
 }

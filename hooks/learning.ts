@@ -25,6 +25,35 @@ export async function configDir($: EngineInterface): Promise<{ conf: string; hom
   return { conf: (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`, home }
 }
 
+// A file name for a project folder: two FNV-1a hashes of its path, so the name says nothing of the path.
+export function workName(dir: string): string {
+  let a = 0x811c9dc5
+  let b = 0x01000193
+  for (let i = 0; i < dir.length; i += 1) {
+    const c = dir.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193) >>> 0
+    b = Math.imul(b ^ c, 0x811c9dc5) >>> 0
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0')
+}
+
+// The numbers the Review page reads from a bench row: counts and cost only, no prompts, file paths or names.
+export function workRows(bench: readonly BenchRow[]) {
+  return bench.map(r => {
+    const usd = r.totalUsd ?? r.usd
+    return { at: r.at, turns: r.turns, editTurns: r.editTurns, verified: r.verified, passed: r.passed, blocks: r.blocks, calls: r.calls, errors: r.errors, ...(usd ? { usd: Math.round(usd * 100) / 100 } : {}) }
+  })
+}
+
+// The project's session rows for the web view's Review page, which reads them by the folder they name.
+// shortcut: under $HOME/.claude/agentmon-live even with CLAUDE_CONFIG_DIR set, where the server looks; have the server say its folder if the two ever differ.
+async function writeWork($: EngineInterface, bench: readonly BenchRow[]): Promise<void> {
+  // The server looks under the account's home, which Windows names in USERPROFILE when HOME is unset.
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''
+  if (!home || !cwd || bench.length === 0) return
+  await $.fs.write(`${home}/.claude/agentmon-live/work/${workName(cwd)}.json`, JSON.stringify({ v: 1, cwd, rows: workRows(bench) }))
+}
+
 // The project's folder under `projects/`, as Claude Code names it.
 export function slug(dir: string): string {
   return dir.replace(/[^a-zA-Z0-9]/g, '-')
@@ -143,6 +172,7 @@ export async function startLearning($: EngineInterface, dir: string) {
   const stored = await loadProject($, entry)
   rec = stored.sessions.find(s => s.id === id) ?? newRecord(id, now)
   await update($, learned, () => ({ ...stored, current: id }))
+  void writeWork($, stored.bench).catch(() => undefined)
   queueMemoryCheck($)
 }
 
@@ -202,6 +232,7 @@ export async function saveTurn($: EngineInterface, u: { tokens?: number; window?
     await putSession($, copy)
   })
   await update($, learned, l => ({ ...upsert(l, copy), current: copy.id }))
+  void writeWork($, (await read($, learned)).bench).catch(() => undefined)
 }
 
 // `/agentmon learn [dir]`: past transcripts of this project, or of `dir`, into the store.

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 import { stateDir } from './kiro.mjs'
@@ -9,6 +9,13 @@ import { withFile } from './spool.mjs'
 // shortcut: the newest 2000 first-parent commits, enough for a year of most projects; page through `git log --skip` if a longer history is asked for.
 export const KEEP_COMMITS = 2000
 export const MAX_REVIEW = 64 * 1024
+// shortcut: the newest 5000 commits for the activity counts, and 1000 PRs from GitHub; page through both if a project outgrows them.
+export const KEEP_ACTIVITY = 5000
+export const KEEP_PRS = 1000
+const MAX_WORK = 1024 * 1024
+const KEEP_WORK = 200
+const GITHUB_MS = 10 * 60_000
+const GH_MS = 20_000
 const GIT_MS = 15_000
 const REPO_MS = 60_000
 const KEEP_CHAPTERS = 24
@@ -23,6 +30,7 @@ const SHA = /^[0-9a-f]{7,40}$/
 const ID = /^[0-9a-f]{16}$/
 
 export const reviewsDir = () => process.env.AGENTMON_REVIEWS || join(stateDir(), 'reviews')
+export const workDir = () => process.env.AGENTMON_WORK || join(stateDir(), 'work')
 
 // Argument arrays only, and no prompt, pager or lock: the folder comes from a session's snapshot, never from a page.
 export function git(dir, args) {
@@ -57,17 +65,113 @@ export function makeRepos(now = () => Date.now()) {
     if (cache.size > 200) cache.delete(cache.keys().next().value)
     return repo
   }
-  return async cwds => {
+  // `[session id, folder]`; a folder with no session id (from past sessions' records) lists the project with no session.
+  const list = async cwds => {
     const byId = new Map()
     for (const [sessionId, cwd] of cwds) {
       if (typeof cwd !== 'string' || !cwd) continue
       const repo = await find(cwd)
       if (!repo) continue
       const had = byId.get(repo.id) ?? { ...repo, sessions: [] }
-      had.sessions.push(sessionId)
+      if (sessionId) had.sessions.push(sessionId)
       byId.set(repo.id, had)
     }
     return [...byId.values()]
+  }
+  list.find = find
+  return list
+}
+
+// What the mod wrote of each project's sessions: `{ cwd, rows }`, counts only. A file that cannot be read is left out.
+export function readWork(dir) {
+  let names = []
+  try {
+    names = readdirSync(dir).filter(n => /^[0-9a-f]{16}\.json$/.test(n)).slice(0, KEEP_WORK)
+  } catch {
+    return []
+  }
+  const found = []
+  for (const name of names) {
+    try {
+      const value = JSON.parse(withFile(join(dir, name), (fd, stat) => {
+        if (!stat.isFile() || stat.size > MAX_WORK) throw new Error('skip')
+        return readFileSync(fd, 'utf8')
+      }))
+      if (typeof value?.cwd !== 'string' || !Array.isArray(value.rows)) continue
+      found.push({ cwd: value.cwd, rows: shapeRows(value.rows) })
+    } catch {}
+  }
+  return found
+}
+
+const count = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : 0)
+
+// Each row as numbers the page can add up, the newest 300; a row with no time is left out.
+export function shapeRows(rows) {
+  return rows
+    .filter(r => r && Number.isFinite(r.at) && r.at > 0)
+    .slice(-300)
+    .map(r => ({ at: r.at, turns: count(r.turns), editTurns: count(r.editTurns), verified: count(r.verified), passed: count(r.passed), blocks: count(r.blocks), calls: count(r.calls), errors: count(r.errors), ...(Number.isFinite(r.usd) && r.usd > 0 ? { usd: Math.round(r.usd * 100) / 100 } : {}) }))
+}
+
+// Every commit on the branch, merges left out, by month: how many and how many lines they added and removed. `git log --shortstat` output, records split by 0x1e.
+export function parseActivity(text) {
+  const months = {}
+  for (const record of String(text ?? '').split('\x1e')) {
+    const lines = record.split('\n').map(s => s.trim()).filter(Boolean)
+    const month = /^(\d{4}-\d{2})-\d{2}T/.exec(lines[0] ?? '')?.[1]
+    if (!month) continue
+    const m = (months[month] ??= { commits: 0, added: 0, removed: 0 })
+    m.commits += 1
+    const stat = lines.find(l => /files? changed/.test(l)) ?? ''
+    m.added += Number(/(\d+) insertions?\(\+\)/.exec(stat)?.[1] ?? 0)
+    m.removed += Number(/(\d+) deletions?\(-\)/.exec(stat)?.[1] ?? 0)
+  }
+  return months
+}
+
+// The project's PRs as GitHub lists them, through the person's own `gh` login; none where `gh` is missing, not logged in, or AGENTMON_REVIEW_GITHUB is off.
+export function readGithub(url, root) {
+  const slug = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url ?? '')?.[1]
+  if (!slug || process.env.AGENTMON_REVIEW_GITHUB === 'off') return Promise.resolve(undefined)
+  return new Promise(done => {
+    execFile('gh', ['pr', 'list', '-R', slug, '--state', 'all', '--limit', String(KEEP_PRS), '--json', 'number,state,createdAt,mergedAt,closedAt,reviewDecision'], { cwd: root, encoding: 'utf8', timeout: GH_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (e, out) => {
+      if (e) return done(undefined)
+      try {
+        done(parsePrs(JSON.parse(out)))
+      } catch {
+        done(undefined)
+      }
+    })
+  })
+}
+
+const iso = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v : undefined)
+
+// `gh pr list --json` as the page reads it: number, state, when it opened, merged or closed, and the review decision.
+export function parsePrs(list) {
+  if (!Array.isArray(list)) return []
+  return list.flatMap(p => {
+    const created = iso(p?.createdAt)
+    if (!Number.isInteger(p?.number) || !created) return []
+    const state = ['OPEN', 'MERGED', 'CLOSED'].includes(p.state) ? p.state : 'OPEN'
+    const pr = { n: p.number, state, created }
+    if (iso(p.mergedAt)) pr.merged = p.mergedAt
+    if (iso(p.closedAt)) pr.closed = p.closedAt
+    if (['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(p.reviewDecision)) pr.decision = p.reviewDecision
+    return [pr]
+  })
+}
+
+// GitHub answers for ten minutes per project, failures included, so a page that reloads asks it seldom.
+export function makeGithub(now = () => Date.now()) {
+  const cache = new Map()
+  return (index, root) => {
+    const had = cache.get(index.repo.id)
+    if (had && now() - had.at < GITHUB_MS) return had.prs
+    const prs = readGithub(index.repo.url, root)
+    cache.set(index.repo.id, { at: now(), prs })
+    return prs
   }
 }
 
@@ -119,13 +223,14 @@ export async function readIndex(repo, cache = new Map()) {
   if (!at) return undefined
   const had = cache.get(repo.id)
   if (had?.sha === at.sha) return had.index
-  const [log, remote] = await Promise.all([
+  const [log, remote, activity] = await Promise.all([
     git(repo.root, ['log', '--first-parent', `-n${KEEP_COMMITS}`, '--format=%H%x1f%cI%x1f%P%x1f%D%x1f%s%x1f%b%x1e', at.sha]),
     git(repo.root, ['config', '--get', 'remote.origin.url']),
+    git(repo.root, ['log', '--no-merges', `-n${KEEP_ACTIVITY}`, '--format=%x1e%cI', '--shortstat', at.sha]),
   ])
   if (log === undefined) return undefined
   const entries = parseLog(log)
-  const index = { repo: { id: repo.id, name: repo.name, ...(webOf(remote) ? { url: webOf(remote) } : {}) }, ref: at.ref, sha: at.sha, entries, isCut: entries.length >= KEEP_COMMITS }
+  const index = { repo: { id: repo.id, name: repo.name, ...(webOf(remote) ? { url: webOf(remote) } : {}) }, ref: at.ref, sha: at.sha, entries, isCut: entries.length >= KEEP_COMMITS, activity: parseActivity(activity) }
   cache.set(repo.id, { sha: at.sha, index })
   return index
 }

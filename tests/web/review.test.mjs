@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { makeRepos, parseLog, readIndex, readReview, repoOf, shapeReview, webOf } from '../../server/review.mjs'
-import { chaptersIn, changesOf, evidenceOf, inPeriod, linkOf, monthName, periodsOf, repoFor, shortMonth, spanOf, summaryOf } from '../../web/src/review.ts'
+import { makeGithub, makeRepos, parseActivity, parseLog, parsePrs, readIndex, readReview, readWork, repoOf, shapeReview, shapeRows, webOf } from '../../server/review.mjs'
+import { addStats, chaptersIn, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
@@ -184,6 +184,78 @@ test('a review file is read for its project only, and the check names what it le
   assert.match(readReview(reviews, index).notes[0].kind, /^bad JSON/)
 })
 
+test('activity counts every commit and its lines by month, and PRs and session rows keep only what the page adds up', () => {
+  const log = '\x1e2026-11-03T10:00:00+01:00\n\n 2 files changed, 10 insertions(+), 3 deletions(-)\n\x1e2026-11-04T10:00:00+01:00\n\n 1 file changed, 1 insertion(+)\n\x1e2026-12-01T09:00:00+01:00\n\x1ebad\n'
+  assert.deepEqual(parseActivity(log), { '2026-11': { commits: 2, added: 11, removed: 3 }, '2026-12': { commits: 1, added: 0, removed: 0 } })
+  assert.deepEqual(parsePrs([
+    { number: 7, state: 'MERGED', createdAt: '2026-11-01T10:00:00Z', mergedAt: '2026-11-04T10:00:00Z', closedAt: '2026-11-04T10:00:00Z', reviewDecision: 'APPROVED', title: 'not kept' },
+    { number: 8, state: 'ODD', createdAt: '2026-12-01T10:00:00Z', reviewDecision: '' },
+    { number: 'x', createdAt: '2026-12-01T10:00:00Z' },
+    { number: 9 },
+  ]), [
+    { n: 7, state: 'MERGED', created: '2026-11-01T10:00:00Z', merged: '2026-11-04T10:00:00Z', closed: '2026-11-04T10:00:00Z', decision: 'APPROVED' },
+    { n: 8, state: 'OPEN', created: '2026-12-01T10:00:00Z' },
+  ])
+  assert.deepEqual(parsePrs('nope'), [])
+  assert.deepEqual(shapeRows([{ at: 5, turns: 2.4, verified: -1, usd: 1.234, prompt: 'secret' }, { turns: 1 }]), [{ at: 5, turns: 2, editTurns: 0, verified: 0, passed: 0, blocks: 0, calls: 0, errors: 0, usd: 1.23 }])
+})
+
+test('the session records are read by folder, and a broken or unnamed file is left out', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agentmon-work-'))
+  writeFileSync(join(dir, '00000000000000a1.json'), JSON.stringify({ v: 1, cwd: 'D:/x', rows: [{ at: 1, turns: 3 }] }))
+  writeFileSync(join(dir, '00000000000000a2.json'), '{')
+  writeFileSync(join(dir, 'other.json'), JSON.stringify({ cwd: 'D:/y', rows: [] }))
+  writeFileSync(join(dir, '00000000000000a3.json'), JSON.stringify({ rows: [] }))
+  assert.deepEqual(readWork(dir).map(w => [w.cwd, w.rows.length]), [['D:/x', 1]])
+  assert.deepEqual(readWork(join(dir, 'none')), [])
+})
+
+test('GitHub is asked once per ten minutes per project, and never when it is off or the origin is elsewhere', async () => {
+  let t = 0
+  const github = makeGithub(() => t)
+  const before = process.env.AGENTMON_REVIEW_GITHUB
+  process.env.AGENTMON_REVIEW_GITHUB = 'off'
+  const index = { repo: { id: 'a', url: 'https://github.com/acme/widget' } }
+  assert.equal(await github(index, tmpdir()), undefined)
+  const first = github(index, tmpdir())
+  t = 60_000
+  assert.equal(github(index, tmpdir()), first)
+  assert.equal(await github({ repo: { id: 'b', url: 'https://gitlab.com/a/b' } }, tmpdir()), undefined)
+  if (before === undefined) delete process.env.AGENTMON_REVIEW_GITHUB
+  else process.env.AGENTMON_REVIEW_GITHUB = before
+})
+
+test('stats come from each source that has data, by period, and add up across projects', () => {
+  const at = (iso) => Date.parse(iso)
+  const index = {
+    repo: { id: 'a', name: 'a' }, ref: 'main', sha: 'x', isCut: false,
+    entries: [{ sha: '1', at: '2026-11-04T10:00:00+01:00', title: 'Count', pr: 7, released: ['v1'] }, { sha: '2', at: '2026-12-02T10:00:00+01:00', title: 'Revert', isRevert: true }],
+    activity: { '2026-11': { commits: 4, added: 40, removed: 4 }, '2026-12': { commits: 1, added: 0, removed: 9 } },
+    prs: [
+      { n: 7, state: 'MERGED', created: '2026-10-30T10:00:00Z', merged: '2026-11-04T10:00:00Z', decision: 'APPROVED' },
+      { n: 8, state: 'CLOSED', created: '2026-11-10T10:00:00Z', closed: '2026-11-12T10:00:00Z' },
+      { n: 9, state: 'OPEN', created: '2026-11-20T10:00:00Z' },
+    ],
+    work: [{ at: at('2026-11-10T12:00:00'), turns: 5, editTurns: 4, verified: 3, passed: 2, blocks: 1, calls: 30, errors: 2, usd: 1.5 }, { at: at('2026-12-01T12:00:00'), turns: 2, editTurns: 0, verified: 0, passed: 1, blocks: 0, calls: 3, errors: 0 }],
+  }
+  const nov = statsOf(index, '2026-11')
+  assert.deepEqual(nov, {
+    projects: 1, merged: 1, releases: ['v1'], reverts: 0, commits: 4, added: 40, removed: 4,
+    gh: { created: 2, merged: 1, closed: 1, open: 1, approved: 1, changes: 0 },
+    work: { sessions: 1, turns: 5, passed: 2, blocks: 1, editTurns: 4, verified: 3, errors: 2, usd: 1.5 },
+  })
+  const bare = statsOf({ ...index, activity: undefined, prs: undefined, work: undefined }, '')
+  assert.deepEqual(bare, { projects: 1, merged: 1, releases: ['v1'], reverts: 1 })
+  const total = addStats([statsOf(index, ''), bare])
+  assert.equal(total.projects, 2)
+  assert.equal(total.merged, 2)
+  assert.equal(total.commits, 5)
+  assert.equal(total.gh.created, 3)
+  assert.equal(total.work.sessions, 2)
+  assert.equal(monthOfTime(at('2026-11-10T12:00:00')), '2026-11')
+  assert.deepEqual(periodsAcross([index]), ['2026-12', '2026-11'])
+})
+
 // The server's routes, as the page asks them.
 const TOKEN = 'cd'.repeat(32)
 const tokenDir = mkdtempSync(join(tmpdir(), 'agentmon-token-'))
@@ -202,10 +274,14 @@ function raw(port, path, { method = 'GET', headers = {}, body } = {}) {
 
 test('the server lists the projects its sessions work in and reads one for a tab with the pass only', { skip: !hasGit }, async () => {
   const { dir } = makeRepo()
+  const past = makeRepo()
+  const work = mkdtempSync(join(tmpdir(), 'agentmon-work-'))
+  writeFileSync(join(work, '00000000000000b1.json'), JSON.stringify({ v: 1, cwd: dir, rows: [{ at: Date.parse('2026-11-10T12:00:00Z'), turns: 4, passed: 1 }] }))
+  writeFileSync(join(work, '00000000000000b2.json'), JSON.stringify({ v: 1, cwd: past.dir, rows: [{ at: 1, turns: 1 }] }))
   const port = 27760
   writeFileSync(join(tokenDir, 'web.token'), TOKEN)
   const none = join(mkdtempSync(join(tmpdir(), 'agentmon-kiro-')), 'none')
-  const env = { ...process.env, AGENTMON_WEB_TOKEN_FILE: join(tokenDir, 'web.token'), KIROCREW_HOME: none, CODEX_HOME: none, AGENTMON_KIRO_FILE: join(none, 'kiro.json'), AGENTMON_HISTORY: join(none, 'history'), AGENTMON_REVIEWS: join(none, 'reviews') }
+  const env = { ...process.env, AGENTMON_WEB_TOKEN_FILE: join(tokenDir, 'web.token'), KIROCREW_HOME: none, CODEX_HOME: none, AGENTMON_KIRO_FILE: join(none, 'kiro.json'), AGENTMON_HISTORY: join(none, 'history'), AGENTMON_REVIEWS: join(none, 'reviews'), AGENTMON_REVIEW_GITHUB: 'off', AGENTMON_WORK: work }
   children.push(spawn(process.execPath, [WEB, 'serve', String(port)], { env, stdio: 'ignore' }))
   let health
   for (let i = 0; i < 200 && !health; i += 1) {
@@ -220,13 +296,17 @@ test('the server lists the projects its sessions work in and reads one for a tab
   const pass = { ...host, 'x-agentmon-pass': sign(`browser:${port}:${boot}`) }
   assert.equal((await raw(port, '/reviews', { headers: host })).status, 403)
   const { repos } = JSON.parse((await raw(port, '/reviews', { headers: pass })).text)
-  assert.equal(repos.length, 1)
-  assert.deepEqual(repos[0].sessions, ['s1'])
+  // A project with only past sessions is listed too, with no live session.
+  assert.equal(repos.length, 2)
+  assert.deepEqual(repos.map(r => r.sessions), [['s1'], []])
   assert.equal(Object.hasOwn(repos[0], 'root'), false)
   const got = await raw(port, `/review/${repos[0].id}`, { headers: pass })
   assert.equal(got.status, 200)
   const index = JSON.parse(got.text)
   assert.equal(index.entries.length, 5)
+  assert.equal(Object.values(index.activity).reduce((n, a) => n + a.commits, 0), 5)
+  assert.deepEqual(index.work.map(r => r.turns), [4])
+  assert.equal(index.prs, undefined)
   assert.equal(got.text.includes(dir.replace(/\\/g, '\\\\')), false)
   assert.equal((await raw(port, `/review/${repos[0].id}`, { headers: host })).status, 403)
   assert.equal((await raw(port, `/review/${'0'.repeat(16)}`, { headers: pass })).status, 404)

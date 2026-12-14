@@ -3,7 +3,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsOf, shortMonth, spanOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex } from '../review.ts'
+import { addStats, changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
 // shortcut: a long period lists its first 60 changes until asked for all; page the list if a project merges far more.
@@ -81,6 +81,92 @@ function ChapterView({ c, n, index, p, lang }: { c: Chapter; n: number; index: R
   )
 }
 
+const num = (n: number | undefined) => (n === undefined ? '—' : n.toLocaleString())
+
+// The period's numbers from each source: git, GitHub and the sessions AgentMon recorded. A source with no data says so instead of showing 0.
+function Tiles({ s, p }: { s: Stats; p: Page }) {
+  const gate = s.work ? s.work.passed + s.work.blocks : 0
+  const pct = s.work?.editTurns ? Math.round((s.work.verified / s.work.editTurns) * 100) : undefined
+  return (
+    <div className="rv-tiles" data-testid="review-tiles">
+      <article>
+        <h3>{p.reviewPrs}</h3>
+        {s.gh ? (
+          <>
+            <div className="rv-pair"><div><strong>{num(s.gh.created)}</strong>{p.reviewOpened}</div><div><strong className="good">{num(s.gh.merged)}</strong>{p.reviewMergedWord}</div></div>
+            <p>{p.reviewClosed} · {num(s.gh.closed)} &nbsp; {p.reviewOpen} · {num(s.gh.open)}</p>
+          </>
+        ) : (
+          <>
+            <div className="rv-pair"><div><strong className="good">{num(s.merged)}</strong>{p.reviewMergedWord}</div></div>
+            <p>{p.reviewNoGithub}</p>
+          </>
+        )}
+      </article>
+      <article>
+        <h3>{p.reviewCommits}</h3>
+        <strong>{num(s.commits)}</strong>
+        {s.added !== undefined ? <p>{fill(p.reviewLines, { added: num(s.added), removed: num(s.removed) })}</p> : null}
+        {s.reverts ? <p className="caution">{fill(p.reviewReverts, { n: s.reverts })}</p> : null}
+      </article>
+      <article>
+        <h3>{p.reviewReleases}</h3>
+        <strong>{num(s.releases.length)}</strong>
+        {s.releases.length ? <p className="rv-mono">{s.releases.slice(0, 4).join(' · ')}{s.releases.length > 4 ? ' …' : ''}</p> : null}
+      </article>
+      <article>
+        <h3>{p.reviewDecisions}</h3>
+        {s.gh ? (
+          <>
+            <div className="rv-pair"><div><strong className="good">{num(s.gh.approved)}</strong>{p.reviewApproved}</div><div><strong className="caution">{num(s.gh.changes)}</strong>{p.reviewChangesReq}</div></div>
+            <p>{p.reviewDecisionsNote}</p>
+          </>
+        ) : <><strong>—</strong><p>{p.reviewNoGithub}</p></>}
+      </article>
+      <article className="dark">
+        <h3>{p.reviewGate}</h3>
+        {s.work ? (
+          <>
+            <div className="rv-pair"><div><strong>{num(s.work.passed)}</strong>{p.reviewPassed}</div><div><strong>{num(s.work.blocks)}</strong>{p.reviewSentBack}</div></div>
+            {gate ? <div className="rv-mix" aria-hidden><i style={{ flex: s.work.passed, background: '#22b386' }} /><i style={{ flex: s.work.blocks, background: '#ff855b' }} /></div> : null}
+            {pct !== undefined ? <p>{fill(p.reviewVerified, { pct })}</p> : null}
+          </>
+        ) : <><strong>—</strong><p>{p.reviewNoWork}</p></>}
+      </article>
+      <article>
+        <h3>{p.reviewSessions}</h3>
+        {s.work ? (
+          <>
+            <strong>{num(s.work.sessions)}</strong>
+            <p>{fill(p.reviewSessionsLine, { turns: num(s.work.turns), errors: num(s.work.errors) })}</p>
+            {s.work.usd ? <p>{fill(p.reviewCost, { usd: s.work.usd.toFixed(2) })}</p> : null}
+          </>
+        ) : <><strong>—</strong><p>{p.reviewNoWork}</p></>}
+      </article>
+    </div>
+  )
+}
+
+// Every project at once: the totals, and a line each, for the period chosen.
+function Overview({ indexes, period, p, onPick }: { indexes: ReviewIndex[]; period: string; p: Page; onPick: (id: string) => void }) {
+  const each = indexes.map(x => ({ x, s: statsOf(x, period) }))
+  const total = addStats(each.map(e => e.s))
+  return (
+    <section className="rv-overview-box" aria-label={p.reviewOverview} data-testid="review-overview">
+      <div className="rv-eyebrow">{p.reviewOverview} · {fill(p.reviewProjects, { n: indexes.length })}</div>
+      <ul className="rv-projects">
+        {each.map(({ x, s }) => (
+          <li key={x.repo.id}>
+            <button type="button" onClick={() => onPick(x.repo.id)}><b>{x.repo.name}</b></button>
+            <span>{x.story?.title ? `${x.story.title} · ` : ''}{`${p.reviewMergedWord} ${num(s.gh?.merged ?? s.merged)} · ${p.reviewCommits} ${num(s.commits)} · ${p.reviewReleases} ${num(s.releases.length)}`}</span>
+          </li>
+        ))}
+      </ul>
+      <Tiles s={total} p={p} />
+    </section>
+  )
+}
+
 // The page's picture: a window with a pulse line in an orbit, in the hero's own colours.
 const Art = () => (
   <svg className="rv-art" viewBox="0 0 390 288" aria-hidden>
@@ -111,7 +197,8 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
   const { repos, index, period, isLoading, isFailed } = review
   const [isAll, setAll] = useState(false)
   // Oldest first, as the story runs: 01 · Oct, 02 · Nov.
-  const periods = useMemo(() => periodsOf(index?.entries ?? []).reverse(), [index])
+  const all = useMemo(() => Object.values(review.indexes), [review.indexes])
+  const periods = useMemo(() => periodsAcross(all).reverse(), [all])
   const entries = useMemo(() => inPeriod(index?.entries ?? [], period), [index, period])
   const summary = summaryOf(entries)
   const changes = changesOf(entries)
@@ -119,6 +206,7 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
   const chapters = chaptersIn(index?.story, entries)
   const look = LOOKS[Math.max(0, repos?.findIndex(r => r.id === review.repoId) ?? 0) % LOOKS.length]!
   const stats = fill(p.reviewStats, { prs: summary.prs, commits: summary.commits, releases: summary.releases.length })
+  const projectStats = useMemo(() => (index ? statsOf(index, period) : undefined), [index, period])
   // A month shows its first chapter in the hero, as the story's trail does.
   const lead = period ? chapters[0] : undefined
   const title = lead?.title ?? (period ? monthName(period, lang) : (index?.story?.title ?? index?.repo.name ?? ''))
@@ -134,6 +222,8 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
         </div>
         {index ? <button type="button" className="rv-primary no-print" onClick={() => window.print()}><Printer size={14} aria-hidden />{p.reviewPrint}</button> : null}
       </div>
+
+      {all.length > 1 ? <Overview indexes={all} period={period} p={p} onPick={id => void loadReview(id)} /> : null}
 
       {repos && repos.length ? (
         <div className="rv-books no-print" role="group" aria-label={p.reviewChooseProject}>
@@ -171,6 +261,14 @@ export function Review({ p, lang }: { p: Page; lang: string }) {
               ))}
             </div>
           </section>
+
+          {projectStats ? (
+            <section className="rv-behind" aria-label={p.reviewBehind}>
+              <div className="rv-behind-head"><h2>{p.reviewBehind}</h2><span>{p.reviewSources}</span></div>
+              <Tiles s={projectStats} p={p} />
+              <small>{p.reviewWorkNote}</small>
+            </section>
+          ) : null}
 
           <div className="rv-book">
             <article className="rv-chapters">
