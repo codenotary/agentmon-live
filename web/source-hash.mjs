@@ -19,7 +19,8 @@ export function sourceHash() {
   // Paths with `/` on every system, sorted as such, so a page built on Windows matches the hash CI computes on Linux.
   const files = [...walk(join(HERE, 'src')), join(HERE, 'index.html'), join(HERE, 'package-lock.json'), join(HERE, 'vite.config.ts'), join(HERE, 'finish.mjs')].map(f => ({ f, name: relative(HERE, f).split(sep).join('/') })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const hash = createHash('sha256')
-  for (const { f, name } of files) hash.update(name).update('\0').update(readFileSync(f)).update('\0')
+  // Line ends as git stores them: a Windows checkout turns them into CRLF, which would change the hash there alone.
+  for (const { f, name } of files) hash.update(name).update('\0').update(readFileSync(f, 'utf8').replace(/\r\n/g, '\n')).update('\0')
   return hash.digest('hex')
 }
 
