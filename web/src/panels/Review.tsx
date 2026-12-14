@@ -1,139 +1,211 @@
-import { BookOpen, ExternalLink, GitCommitHorizontal, GitPullRequest, Printer, Tag } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { ExternalLink, Printer } from 'lucide-react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsOf, summaryOf, type ReviewEntry, type ReviewIndex } from '../review.ts'
+import { changesOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsOf, shortMonth, spanOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex } from '../review.ts'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
-// shortcut: a long month lists its first 60 changes until asked for all; page the list if a project merges far more.
+// shortcut: a long period lists its first 60 changes until asked for all; page the list if a project merges far more.
 const FIRST_CHANGES = 60
+// Each project card and hero gets its own colours, in turn.
+const LOOKS = [
+  { icon: '⌁', swatch: '#d6ff82', glow: '#6940de', pop: '#d7ff73' },
+  { icon: '≈', swatch: '#91ece2', glow: '#007c87', pop: '#87ffe2' },
+  { icon: '◇', swatch: '#ffbc92', glow: '#b64159', pop: '#ffcb85' },
+]
+const SLOT = '\u0000'
 
 function Ext({ href, children }: { href: string | undefined; children: ReactNode }) {
-  return href ? <a className="inline-flex items-center gap-1 underline decoration-line underline-offset-2 hover:text-ink" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink size={11} aria-hidden /></a> : <span>{children}</span>
+  return href ? <a className="rv-link" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink size={10} aria-hidden /></a> : <span>{children}</span>
 }
 
-// One change and where it can be checked: the PR or commit, and the first release that has it.
-function Change({ e, url, p }: { e: ReviewEntry; url: string | undefined; p: Page }) {
+// A translated sentence with a link where its `{…}` stood: the link stays a React element, never HTML.
+function withNode(text: string, key: string, node: ReactNode): ReactNode {
+  const [before, after = ''] = fill(text, { [key]: SLOT }).split(SLOT)
+  return <>{before}{node}{after}</>
+}
+
+const Step = ({ head, sub, isUnknown }: { head: ReactNode; sub: ReactNode; isUnknown?: boolean }) => (
+  <div className={`rv-step ${isUnknown ? 'unknown' : ''}`}><b>{head}</b><small>{sub}</small></div>
+)
+
+// What can be checked about one change: where it entered the branch, the first release that has it, and what stays unknown.
+function Proof({ e, index, p }: { e: ReviewEntry; index: ReviewIndex; p: Page }) {
+  const url = index.repo.url
+  const sha = <Ext href={linkOf(url, 'commit', e.sha)}>{e.sha.slice(0, 7)}</Ext>
   return (
-    <li className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-line py-2 text-[13px] first:border-t-0" data-testid="review-change">
-      <time className="w-[88px] flex-none font-mono text-[11px] text-ink-3" dateTime={e.at}>{dayOf(e)}</time>
-      <span className="min-w-[min(16rem,100%)] flex-1 [overflow-wrap:anywhere]">
-        {e.isRevert ? <span className="mr-1.5 rounded bg-warn-soft px-1.5 py-px text-[11px] text-warn">{p.reviewRevert}</span> : null}
-        {e.title}
-      </span>
-      <span className="flex flex-none items-center gap-3 font-mono text-[11px] text-ink-2">
-        {e.pr !== undefined ? <Ext href={linkOf(url, 'pull', e.pr)}><GitPullRequest size={11} aria-hidden />#{e.pr}</Ext> : <Ext href={linkOf(url, 'commit', e.sha)}><GitCommitHorizontal size={11} aria-hidden />{e.sha.slice(0, 7)}</Ext>}
-        {e.tag ? <Ext href={linkOf(url, 'tag', e.tag)}><Tag size={11} aria-hidden />{fill(p.reviewIn, { tag: e.tag })}</Ext> : <span className="text-ink-3">{p.reviewUnreleased}</span>}
-      </span>
-    </li>
+    <div className="rv-proof" data-testid="review-proof">
+      <div className="rv-chain">
+        {e.pr !== undefined
+          ? <Step head={withNode(p.reviewMergedVia, 'pr', <Ext href={linkOf(url, 'pull', e.pr)}>#{e.pr}</Ext>)} sub={withNode(fill(p.reviewOnMain, { ref: index.ref }), 'sha', sha)} />
+          : <Step head={withNode(p.reviewCommitAt, 'sha', sha)} sub={fill(p.reviewOnBranch, { ref: index.ref })} />}
+        {e.tag
+          ? <Step head={withNode(p.reviewIncluded, 'tag', <Ext href={linkOf(url, 'tag', e.tag)}>{e.tag}</Ext>)} sub={p.reviewAncestry} />
+          : <Step head={p.reviewNoRelease} sub={p.reviewAncestry} isUnknown />}
+        <Step head={p.reviewDeploy} sub={p.reviewDeployWhy} isUnknown />
+      </div>
+      <p className="rv-note">{p.reviewVerifyUnknown}</p>
+    </div>
   )
 }
 
-function Story({ index, entries, p, lang }: { index: ReviewIndex; entries: ReviewEntry[]; p: Page; lang: string }) {
-  const chapters = chaptersIn(index.story, entries)
-  if (chapters.length === 0) return null
+// One change: a row that opens its proof.
+function Evidence({ e, index, p }: { e: ReviewEntry; index: ReviewIndex; p: Page }) {
+  const [isOpen, setOpen] = useState(false)
   return (
-    <section className="panel p-6" aria-label={p.reviewEyebrow} data-testid="review-story">
-      <ol className="flex flex-col gap-7">
-        {chapters.map(c => {
-          // Its place in the whole story, also when a month shows only some chapters.
-          const i = index.story?.chapters.indexOf(c) ?? 0
-          const cited = evidenceOf(c, index.entries)
-          const months = [...new Set(cited.map(monthOf))].sort()
-          return (
-            <li key={`${i}-${c.title}`} className="review-chapter">
-              <span className="eyebrow">{`${String(i + 1).padStart(2, '0')} · ${months.map(m => monthName(m, lang)).join(' – ')}`}</span>
-              <h2 className="mt-1 font-display text-xl leading-tight font-bold text-heading">{c.title}</h2>
-              <p className="mt-2 max-w-[68ch] text-[15px] leading-relaxed text-ink-2 whitespace-pre-line">{c.body}</p>
-              <details className="mt-3 rounded-lg bg-surface-1 px-3 py-2">
-                <summary className="cursor-pointer text-xs font-semibold text-ink-2">{fill(p.reviewEvidence, { n: cited.length })}</summary>
-                <ul className="mt-1">{cited.map(e => <Change key={e.sha} e={e} url={index.repo.url} p={p} />)}</ul>
-              </details>
-            </li>
-          )
-        })}
-      </ol>
-    </section>
+    <>
+      <button type="button" className="rv-story" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)} data-testid="review-change">
+        <time dateTime={e.at}>{dayOf(e)}</time>
+        <span><b>{e.isRevert ? `${p.reviewRevert}: ` : ''}{e.title}</b><small>{e.pr !== undefined ? `PR #${e.pr}` : e.sha.slice(0, 7)}{e.tag ? ` · ${e.tag}` : ` · ${p.reviewUnreleased}`}</small></span>
+        <strong aria-hidden>{isOpen ? '−' : '+'}</strong>
+      </button>
+      {isOpen ? <Proof e={e} index={index} p={p} /> : null}
+    </>
   )
 }
+
+function ChapterView({ c, n, index, p, lang }: { c: Chapter; n: number; index: ReviewIndex; p: Page; lang: string }) {
+  const cited = evidenceOf(c, index.entries)
+  const months = [...new Set(cited.map(monthOf))].sort()
+  return (
+    <div className="rv-chapter" data-testid="review-chapter">
+      <div className="rv-eyebrow">{fill(p.reviewChapter, { n: String(n).padStart(2, '0') })}&nbsp; / &nbsp;{months.map(m => monthName(m, lang)).join(' – ')}</div>
+      <h2>{c.title}</h2>
+      <p>{c.body}</p>
+      <details>
+        <summary>{fill(p.reviewEvidence, { n: cited.length })}</summary>
+        {cited.map(e => <Evidence key={e.sha} e={e} index={index} p={p} />)}
+      </details>
+    </div>
+  )
+}
+
+// The page's picture: a window with a pulse line in an orbit, in the hero's own colours.
+const Art = () => (
+  <svg className="rv-art" viewBox="0 0 390 288" aria-hidden>
+    <defs>
+      <linearGradient id="rv-planet" x2=".8" y2="1"><stop stopColor="#fff" /><stop offset=".4" stopColor="var(--rv-pop)" /><stop offset="1" stopColor="var(--rv-glow)" /></linearGradient>
+      <linearGradient id="rv-glass" x2="1" y2="1"><stop stopColor="#424576" /><stop offset="1" stopColor="#14172e" /></linearGradient>
+    </defs>
+    <g className="rv-orbit" fill="none" stroke="#fff" strokeOpacity=".4"><circle cx="195" cy="144" r="120" strokeDasharray="2 7" /><circle cx="195" cy="144" r="96" /><circle cx="315" cy="144" r="8" fill="var(--rv-pop)" /><circle cx="99" cy="144" r="5" fill="#ffae68" /></g>
+    <ellipse cx="195" cy="144" rx="180" ry="62" transform="rotate(-23 195 144)" stroke="#efeaff" strokeOpacity=".65" fill="none" />
+    <circle cx="195" cy="144" r="81" fill="url(#rv-planet)" />
+    <g transform="rotate(-8 195 144)">
+      <rect x="126" y="91" width="138" height="108" rx="22" fill="#10132b" />
+      <rect x="126" y="84" width="138" height="108" rx="22" fill="url(#rv-glass)" stroke="#c7c3ff" strokeWidth="2" />
+      <circle cx="145" cy="101" r="4" fill="#fc8365" /><circle cx="158" cy="101" r="4" fill="#ffbc57" /><circle cx="171" cy="101" r="4" fill="var(--rv-pop)" />
+      <path d="M140 146h22l12-21 16 44 17-52 14 29h27" stroke="var(--rv-pop)" fill="none" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+    <g fill="#fff6ac">
+      <path id="rv-spark" d="M0-14Q2-2 13 0Q2 2 0 14Q-2 2-13 0Q-2-2 0-14" transform="translate(60 103)" />
+      <use href="#rv-spark" x="235" y="106" /><use href="#rv-spark" x="202" y="-68" />
+    </g>
+    <g transform="translate(300 68) rotate(11)"><circle r="28" fill="var(--rv-pop)" /><path d="M-12 0l8 8L13-9" fill="none" stroke="#161b36" strokeLinecap="round" strokeLinejoin="round" strokeWidth="6" /></g>
+    <g transform="translate(80 209) rotate(12)"><rect x="-34" y="-20" width="68" height="40" rx="13" fill="#ff994c" /><path d="M-21 -7l9 7-9 7m17 1h18" stroke="#211538" fill="none" strokeLinecap="round" strokeWidth="4" /></g>
+  </svg>
+)
 
 export function Review({ p, lang }: { p: Page; lang: string }) {
   const { review } = useStore()
   const { repos, index, period, isLoading, isFailed } = review
   const [isAll, setAll] = useState(false)
-  const periods = useMemo(() => periodsOf(index?.entries ?? []), [index])
+  // Oldest first, as the story runs: 01 · Oct, 02 · Nov.
+  const periods = useMemo(() => periodsOf(index?.entries ?? []).reverse(), [index])
   const entries = useMemo(() => inPeriod(index?.entries ?? [], period), [index, period])
   const summary = summaryOf(entries)
   const changes = changesOf(entries)
   const shown = isAll ? changes : changes.slice(0, FIRST_CHANGES)
   const chapters = chaptersIn(index?.story, entries)
+  const look = LOOKS[Math.max(0, repos?.findIndex(r => r.id === review.repoId) ?? 0) % LOOKS.length]!
+  const stats = fill(p.reviewStats, { prs: summary.prs, commits: summary.commits, releases: summary.releases.length })
+  // A month shows its first chapter in the hero, as the story's trail does.
+  const lead = period ? chapters[0] : undefined
+  const title = lead?.title ?? (period ? monthName(period, lang) : (index?.story?.title ?? index?.repo.name ?? ''))
+  const summaryText = lead?.achieved ?? (period ? '' : (index?.story?.lead ?? p.reviewStoryHint))
   const achieved = chapters.flatMap(c => (c.achieved ? [c.achieved] : []))
 
   return (
-    <div className="review fade-in flex min-w-0 flex-col gap-4" data-testid="review">
+    <div className="review fade-in flex min-w-0 flex-col" data-testid="review">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="eyebrow">{p.reviewEyebrow}</span>
-          <h1 className="font-display text-3xl leading-tight font-extrabold text-heading">{index?.story?.title ?? p.reviewHeading}</h1>
+          <div className="rv-eyebrow">{p.reviewEyebrow}</div>
+          <h1 className="rv-title">{p.reviewHeading}</h1>
         </div>
-        {index ? <button type="button" className="icon-btn no-print" onClick={() => window.print()}><Printer size={13} aria-hidden />{p.reviewPrint}</button> : null}
+        {index ? <button type="button" className="rv-primary no-print" onClick={() => window.print()}><Printer size={14} aria-hidden />{p.reviewPrint}</button> : null}
       </div>
-      {repos && repos.length > 1 ? (
-        <div className="no-print flex flex-wrap gap-1.5" role="group" aria-label={p.reviewEyebrow}>
-          {repos.map(r => <button key={r.id} type="button" className="chip" aria-pressed={r.id === review.repoId} onClick={() => void loadReview(r.id)}>{r.name}</button>)}
+
+      {repos && repos.length ? (
+        <div className="rv-books no-print" role="group" aria-label={p.reviewChooseProject}>
+          {repos.map((r, i) => {
+            const l = LOOKS[i % LOOKS.length]!
+            const isShown = r.id === review.repoId
+            return (
+              <button key={r.id} type="button" aria-pressed={isShown} data-icon={l.icon} style={{ '--rv-swatch': l.swatch } as CSSProperties} onClick={() => void loadReview(r.id)}>
+                <small>{p.reviewGitHistory}</small>
+                <b>{r.name}</b>
+                {isShown && index ? <span>{index.story?.title ?? stats}</span> : null}
+              </button>
+            )
+          })}
         </div>
       ) : null}
+
       {isFailed ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad" role="status">{p.reviewFailed}</div> : null}
       {repos && repos.length === 0 ? <p className="panel px-5 py-8 text-center text-ink-2">{p.reviewNone}</p> : null}
       {isLoading && !index ? <p className="text-[13px] text-ink-3" role="status">{p.reviewLoading}</p> : null}
+
       {index ? (
         <>
-          <section className="review-hero panel px-6 py-5">
-            <span className="eyebrow">{`${index.repo.name} · ${period ? monthName(period, lang) : p.reviewAll}`}</span>
-            {index.story?.lead && !period ? <p className="mt-2 max-w-[75ch] text-[15px] leading-relaxed text-ink-2">{index.story.lead}</p> : null}
-            <p className="mt-2 font-mono text-xs text-ink-2" data-testid="review-stats">{fill(p.reviewStats, { prs: summary.prs, commits: summary.commits, releases: summary.releases.length })}</p>
-            <div className="no-print mt-3 flex flex-wrap gap-1.5" role="group" aria-label={p.reviewAll}>
-              {['', ...periods].map(m => <button key={m || 'all'} type="button" className="chip" aria-pressed={m === period} onClick={() => { setAll(false); setPeriod(m) }}>{m ? monthName(m, lang) : p.reviewAll}</button>)}
+          <section className="rv-hero" style={{ '--rv-glow': look.glow, '--rv-pop': look.pop } as CSSProperties} aria-label={index.repo.name}>
+            <Art />
+            <div className="rv-eyebrow">{index.repo.name}&nbsp; / &nbsp;{spanOf(entries, lang)}</div>
+            <h2>{title}</h2>
+            {summaryText ? <p>{summaryText}</p> : null}
+            <p className="rv-stats" data-testid="review-stats">{stats}</p>
+            <div className="rv-trail no-print" role="group" aria-label={p.reviewChooseChapter}>
+              {['', ...periods].map((m, i) => (
+                <button key={m || 'all'} type="button" aria-pressed={m === period} onClick={() => { setAll(false); setPeriod(m) }}>
+                  {m ? `${String(i).padStart(2, '0')} · ${shortMonth(m, lang)}` : p.reviewFullStory}
+                </button>
+              ))}
             </div>
           </section>
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-4">
-              <Story index={index} entries={entries} p={p} lang={lang} />
-              {!index.story ? <div className="panel no-print flex gap-3 px-4 py-3 text-[13px] text-ink-2" data-testid="review-hint"><BookOpen size={15} className="mt-0.5 flex-none text-signal" aria-hidden />{p.reviewStoryHint}</div> : null}
-              <section className="panel p-5" aria-label={p.reviewChanges}>
-                <h2 className="mb-2 font-display text-base font-bold text-heading">{p.reviewChanges}</h2>
-                {changes.length === 0 ? <p className="text-[13px] text-ink-3">{p.reviewNoChanges}</p> : <ul>{shown.map(e => <Change key={e.sha} e={e} url={index.repo.url} p={p} />)}</ul>}
-                {shown.length < changes.length ? <button type="button" className="chip no-print mt-2" onClick={() => setAll(true)}>{fill(p.reviewMore, { n: changes.length })}</button> : null}
-                {summary.routine ? <p className="mt-3 text-xs text-ink-3">{fill(p.reviewRoutine, { n: summary.routine })}</p> : null}
-              </section>
-            </div>
-            <aside className="flex min-w-0 flex-col gap-4">
-              {achieved.length ? (
-                <section className="panel p-5" aria-label={p.reviewAchieved}>
-                  <h2 className="mb-2 font-display text-base font-bold text-heading">{p.reviewAchieved}</h2>
-                  <ul className="flex flex-col gap-2 text-[13px] text-ink-2">{achieved.map((a, i) => <li key={i} className="review-done">{a}</li>)}</ul>
-                  {index.story?.next ? <><h3 className="mt-4 mb-1 text-[13px] font-bold text-heading">{p.reviewNext}</h3><p className="text-[13px] text-ink-2">{index.story.next}</p></> : null}
-                </section>
-              ) : null}
-              {summary.releases.length ? (
-                <section className="panel p-5" aria-label={p.reviewReleases}>
-                  <h2 className="mb-2 font-display text-base font-bold text-heading">{p.reviewReleases}</h2>
-                  <ul className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">{summary.releases.map(t => <li key={t}><Ext href={linkOf(index.repo.url, 'tag', t)}>{t}</Ext></li>)}</ul>
-                </section>
-              ) : null}
-              {index.notes?.length ? (
-                <details className="panel px-5 py-3 text-xs text-warn no-print" data-testid="review-notes">
-                  <summary className="cursor-pointer font-semibold">{fill(p.reviewNotes, { n: index.notes.length })}</summary>
-                  <ul className="mt-2 flex flex-col gap-1 font-mono">{index.notes.map((n, i) => <li key={i}>{`${n.at || 'file'}: ${n.kind}${n.detail ? ` ${n.detail}` : ''}`}</li>)}</ul>
-                </details>
-              ) : null}
+
+          <div className="rv-book">
+            <article className="rv-chapters">
+              {chapters.length
+                ? chapters.map(c => <ChapterView key={c.title} c={c} n={(index.story?.chapters.indexOf(c) ?? 0) + 1} index={index} p={p} lang={lang} />)
+                : <p className="rv-hint" data-testid="review-hint">{index.story ? p.reviewNoChanges : p.reviewStoryHint}</p>}
+            </article>
+            <aside className="rv-achieved">
+              <div className="rv-eyebrow">{index.repo.name}</div>
+              <h2>{p.reviewAchieved}</h2>
+              <ul>
+                {(achieved.length ? achieved : [stats, ...(summary.releases.length ? [`${p.reviewReleases}: ${summary.releases.slice(0, 6).join(', ')}${summary.releases.length > 6 ? ' …' : ''}`] : [])]).map(t => <li key={t}>{t}</li>)}
+              </ul>
+              {index.story?.next ? <><h3>{p.reviewNext}</h3><p>{index.story.next}</p></> : null}
             </aside>
           </div>
-          <p className="text-xs text-ink-3">
+
+          <div className="rv-source">
             {fill(p.reviewSource, { ref: index.ref, sha: index.sha.slice(0, 7) })}
             {index.isCut ? ` ${fill(p.reviewCut, { n: index.entries.length })}` : ''}
-          </p>
+          </div>
+
+          <details className="rv-all" aria-label={p.reviewChanges}>
+            <summary>{fill(p.reviewAllChanges, { n: changes.length })}</summary>
+            {changes.length === 0 ? <p className="rv-hint">{p.reviewNoChanges}</p> : shown.map(e => <Evidence key={e.sha} e={e} index={index} p={p} />)}
+            {shown.length < changes.length ? <button type="button" className="chip no-print mt-2" onClick={() => setAll(true)}>{fill(p.reviewMore, { n: changes.length })}</button> : null}
+            {summary.routine ? <p className="mt-3 text-xs text-ink-3">{fill(p.reviewRoutine, { n: summary.routine })}</p> : null}
+          </details>
+
+          {index.notes?.length ? (
+            <details className="panel no-print mt-4 px-5 py-3 text-xs text-warn" data-testid="review-notes">
+              <summary className="cursor-pointer font-semibold">{fill(p.reviewNotes, { n: index.notes.length })}</summary>
+              <ul className="mt-2 flex flex-col gap-1 font-mono">{index.notes.map((x, i) => <li key={i}>{`${x.at || 'file'}: ${x.kind}${x.detail ? ` ${x.detail}` : ''}`}</li>)}</ul>
+            </details>
+          ) : null}
         </>
       ) : null}
     </div>

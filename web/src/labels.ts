@@ -209,7 +209,23 @@ export const PAGE_EN = {
   "reviewPrint": "Print",
   "reviewMore": "Show all {n}",
   "reviewReleases": "Releases",
-  "reviewNoChanges": "No changes in this period."
+  "reviewNoChanges": "No changes in this period.",
+  "reviewFullStory": "Full story",
+  "reviewChapter": "Chapter {n}",
+  "reviewGitHistory": "Git history",
+  "reviewMergedVia": "Merged via {pr}",
+  "reviewOnMain": "Recorded on {ref} · {sha}",
+  "reviewCommitAt": "Commit {sha}",
+  "reviewOnBranch": "On {ref}",
+  "reviewIncluded": "Included in {tag}",
+  "reviewAncestry": "Verified by Git ancestry",
+  "reviewNoRelease": "No release contains it yet",
+  "reviewDeploy": "Deployment unknown",
+  "reviewDeployWhy": "No deployment data connected",
+  "reviewVerifyUnknown": "Verification unknown. No session or CI check was linked to this revision.",
+  "reviewAllChanges": "All changes in this period ({n})",
+  "reviewChooseChapter": "Choose a chapter",
+  "reviewChooseProject": "Choose a project"
 }
 
 export type Page = typeof PAGE_EN

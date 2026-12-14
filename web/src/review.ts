@@ -75,3 +75,31 @@ export function monthName(period: string, lang: string): string {
 }
 
 export const dayOf = (e: ReviewEntry): string => e.at.slice(0, 10)
+
+// The hero's dates: `25 Oct – 9 Dec 2026`, from the first to the last change shown.
+export function spanOf(entries: readonly ReviewEntry[], lang: string): string {
+  const days = entries.map(dayOf).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort()
+  if (days.length === 0) return ''
+  const at = (d: string, opts: Intl.DateTimeFormatOptions) => {
+    try {
+      return new Intl.DateTimeFormat(lang, { ...opts, timeZone: 'UTC' }).format(Date.parse(`${d}T12:00:00Z`))
+    } catch {
+      return d
+    }
+  }
+  const [first, last] = [days[0]!, days.at(-1)!]
+  const sameYear = first.slice(0, 4) === last.slice(0, 4)
+  const from = at(first, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+  const to = at(last, { day: 'numeric', month: 'short', year: 'numeric' })
+  return first === last ? to : `${from} – ${to}`
+}
+
+export function shortMonth(period: string, lang: string): string {
+  const [y, m] = period.split('-').map(Number)
+  if (!y || !m) return period
+  try {
+    return new Intl.DateTimeFormat(lang, { month: 'short', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, 15))
+  } catch {
+    return period
+  }
+}

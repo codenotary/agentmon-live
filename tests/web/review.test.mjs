@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeRepos, parseLog, readIndex, readReview, repoOf, shapeReview, webOf } from '../../server/review.mjs'
-import { chaptersIn, changesOf, evidenceOf, inPeriod, linkOf, monthName, periodsOf, repoFor, summaryOf } from '../../web/src/review.ts'
+import { chaptersIn, changesOf, evidenceOf, inPeriod, linkOf, monthName, periodsOf, repoFor, shortMonth, spanOf, summaryOf } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
@@ -120,6 +120,11 @@ test('periods, summaries and chapters follow the months of the changes they cite
   assert.deepEqual(evidenceOf(story.chapters[0], entries).map(e => e.title), ['Add', 'Count'])
   assert.equal(monthName('2026-11', 'en'), 'November 2026')
   assert.equal(monthName('bad', 'en'), 'bad')
+  assert.equal(shortMonth('2026-11', 'en'), 'Nov')
+  // The hero's dates run from the first change shown to the last, by each commit's own day.
+  assert.equal(spanOf(entries, 'en'), 'Oct 31 – Dec 3, 2026')
+  assert.equal(spanOf(inPeriod(entries, '2026-11'), 'en'), 'Nov 4, 2026')
+  assert.equal(spanOf([], 'en'), '')
 })
 
 test('links go to the project\'s GitHub page only, and the review opens on the shown session\'s project', () => {
