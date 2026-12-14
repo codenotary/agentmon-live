@@ -170,7 +170,8 @@ const plus = (a: number | undefined, b: number | undefined) => (a === undefined 
 // Several projects' stats added up; a source counts where any project has it.
 export function addStats(list: readonly Stats[]): Stats {
   return list.reduce<Stats>((t, s) => {
-    const gh = t.gh && s.gh ? Object.fromEntries(Object.entries(t.gh).map(([k, v]) => [k, v + s.gh![k as keyof NonNullable<Stats['gh']>]])) as Stats['gh'] : (t.gh ?? s.gh)
+    // GitHub's numbers only when every project has them; otherwise the merged PRs come from git for all, so none drops out.
+    const gh = t.projects === 0 ? s.gh : t.gh && s.gh ? Object.fromEntries(Object.entries(t.gh).map(([k, v]) => [k, v + s.gh![k as keyof NonNullable<Stats['gh']>]])) as Stats['gh'] : undefined
     const work = t.work && s.work ? Object.fromEntries(Object.entries(t.work).map(([k, v]) => [k, Math.round((v + s.work![k as keyof NonNullable<Stats['work']>]) * 100) / 100])) as Stats['work'] : (t.work ?? s.work)
     const out: Stats = { projects: t.projects + s.projects, merged: t.merged + s.merged, releases: [...t.releases, ...s.releases], reverts: t.reverts + s.reverts }
     const commits = plus(t.commits, s.commits)
@@ -188,6 +189,7 @@ export function periodsAcross(indexes: readonly ReviewIndex[]): string[] {
     for (const e of x.entries) months.add(monthOf(e))
     for (const m of Object.keys(x.activity ?? {})) months.add(m)
     for (const r of x.work ?? []) months.add(monthOfTime(r.at))
+    for (const p of x.prs ?? []) for (const at of [p.created, p.merged, p.closed]) if (at) months.add(at.slice(0, 7))
   }
   return [...months].filter(m => /^\d{4}-\d{2}$/.test(m)).sort().reverse().slice(0, KEEP_PERIODS)
 }

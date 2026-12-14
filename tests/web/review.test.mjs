@@ -225,6 +225,35 @@ test('GitHub is asked once per ten minutes per project, and never when it is off
   else process.env.AGENTMON_REVIEW_GITHUB = before
 })
 
+test('a release tagged on a release branch counts for the commits it forked from, and a new tag reads the history again', async () => {
+  const { dir, g } = makeRepo()
+  const repo = { id: 'rel', name: 'widget', root: dir }
+  const cache = new Map()
+  const before = await readIndex(repo, cache)
+  const fork = g(['rev-parse', 'HEAD~1'])
+  assert.equal(before.entries.find(e => e.sha === fork).tag, undefined)
+  // A release branch from the commit before the newest, tagged there and merged back.
+  g(['switch', '-q', '-c', 'release', fork])
+  writeFileSync(join(dir, 'r.txt'), 'release\n')
+  g(['add', '.'])
+  g(['commit', '-q', '-m', 'Prepare the release'], '2026-12-04T09:00:00+01:00')
+  g(['tag', 'v0.3.0'])
+  g(['switch', '-q', 'main'])
+  g(['merge', '-q', '--no-ff', 'release', '-m', 'Merge branch release'], '2026-12-05T09:00:00+01:00')
+  const merged = await readIndex(repo, cache)
+  const byTitle = t => merged.entries.find(e => e.title === t)
+  assert.equal(byTitle('Show the count in the header (#9)').tag, 'v0.3.0')
+  assert.deepEqual(byTitle('Show the count in the header (#9)').released, ['v0.3.0'])
+  // The newest commit before the merge was not on the release branch: still unreleased.
+  assert.equal(byTitle('Revert "Show the count in the header (#9)"').tag, undefined)
+  // A tag on the commit already read: the next read sees it without a new commit.
+  g(['tag', 'v0.4.0'])
+  const tagged = await readIndex(repo, cache)
+  assert.notEqual(tagged, merged)
+  assert.equal(tagged.entries[0].tag, 'v0.4.0')
+  assert.equal(await readIndex(repo, cache), tagged)
+})
+
 test('stats come from each source that has data, by period, and add up across projects', () => {
   const at = (iso) => Date.parse(iso)
   const index = {
@@ -250,10 +279,17 @@ test('stats come from each source that has data, by period, and add up across pr
   assert.equal(total.projects, 2)
   assert.equal(total.merged, 2)
   assert.equal(total.commits, 5)
-  assert.equal(total.gh.created, 3)
+  assert.equal(total.gh, undefined)
+  assert.equal(addStats([statsOf(index, ''), statsOf(index, '')]).gh.created, 6)
   assert.equal(total.work.sessions, 2)
   assert.equal(monthOfTime(at('2026-11-10T12:00:00')), '2026-11')
-  assert.deepEqual(periodsAcross([index]), ['2026-12', '2026-11'])
+  // A PR opened in October, with no commit or session then, still gives October a period.
+  assert.deepEqual(periodsAcross([index]), ['2026-12', '2026-11', '2026-10'])
+  // One project without GitHub data: the merged PRs of all come from git, so neither project's drop out.
+  const mixed = addStats([statsOf(index, '2026-11'), { ...bare, merged: 3 }])
+  assert.equal(mixed.gh, undefined)
+  assert.equal(mixed.merged, 4)
+  assert.equal(addStats([statsOf(index, '2026-11')]).gh.merged, 1)
 })
 
 // The server's routes, as the page asks them.

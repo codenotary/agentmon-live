@@ -184,14 +184,15 @@ export function webOf(remote) {
 }
 
 // The commits of the first-parent line, newest first, and the first tag each reached. `git log` output: fields split by 0x1f, records by 0x1e.
-export function parseLog(text) {
+// `extra` maps a commit of the line to tags made off it (on a release branch): they count as if they were on that commit.
+export function parseLog(text, extra = new Map()) {
   const entries = []
   let tag
   for (const record of String(text ?? '').split('\x1e')) {
     const [sha, at, parents, refs, subject, body = ''] = record.replace(/^\s+/, '').split('\x1f')
     if (!sha || !/^[0-9a-f]{40}$/.test(sha)) continue
     // Newest first: the nearest tag at or above a commit is the first release that has it.
-    const tags = (refs ?? '').split(', ').filter(r => r.startsWith('tag: ')).map(r => r.slice(5))
+    const tags = [...new Set([...(refs ?? '').split(', ').filter(r => r.startsWith('tag: ')).map(r => r.slice(5)), ...(extra.get(sha) ?? [])])]
     if (tags.length) tag = tags[0]
     const merged = PR_MERGE.exec(subject ?? '')
     const squashed = merged ? undefined : SQUASH.exec(subject ?? '')
@@ -217,21 +218,50 @@ export async function refOf(root) {
   return undefined
 }
 
-// The index of one project, kept while its branch stays on the same commit.
+// The project's tags, newest first: name and the commit it points at. Also what the index is kept by, so a new tag reads the history again.
+// shortcut: the newest 200 tags; page through them if a project's release branches go further back.
+const KEEP_TAGS = 200
+async function tagsOf(root) {
+  const out = await git(root, ['for-each-ref', '--sort=-creatordate', `--count=${KEEP_TAGS}`, '--format=%(refname:short)%1f%(objectname)%1f%(*objectname)', 'refs/tags'])
+  return (out ?? '').split('\n').flatMap(line => {
+    const [name, object, peeled] = line.split('\x1f')
+    const commit = peeled || object
+    return name && /^[0-9a-f]{40}$/.test(commit ?? '') ? [{ name, commit }] : []
+  })
+}
+
+// Tags whose commit is not on the first-parent line, such as a release tagged on a release branch: each goes on the newest commit of the line that the tagged commit contains, so that commit and the older ones count as released in it.
+// shortcut: a release branch of at most 500 commits; walk further if one runs longer.
+const KEEP_WALK = 500
+async function offLineTags(root, tags, onLine) {
+  const extra = new Map()
+  const off = tags.filter(t => !onLine.has(t.commit))
+  // Back along the tagged commit's own first parents to where its branch left the line; a tag of unrelated history never gets there.
+  const walks = await Promise.all(off.map(t => git(root, ['rev-list', '--first-parent', `-n${KEEP_WALK}`, t.commit])))
+  off.forEach((t, i) => {
+    const base = (walks[i] ?? '').split('\n').map(s => s.trim()).find(c => onLine.has(c))
+    if (base) extra.set(base, [...(extra.get(base) ?? []), t.name])
+  })
+  return extra
+}
+
+// The index of one project, kept while its branch stays on the same commit and its tags stay the same.
 export async function readIndex(repo, cache = new Map()) {
-  const at = await refOf(repo.root)
+  const [at, tags] = await Promise.all([refOf(repo.root), tagsOf(repo.root)])
   if (!at) return undefined
+  const key = `${at.sha} ${tags.map(t => `${t.name}=${t.commit}`).join(',')}`
   const had = cache.get(repo.id)
-  if (had?.sha === at.sha) return had.index
+  if (had?.key === key) return had.index
   const [log, remote, activity] = await Promise.all([
     git(repo.root, ['log', '--first-parent', `-n${KEEP_COMMITS}`, '--format=%H%x1f%cI%x1f%P%x1f%D%x1f%s%x1f%b%x1e', at.sha]),
     git(repo.root, ['config', '--get', 'remote.origin.url']),
     git(repo.root, ['log', '--no-merges', `-n${KEEP_ACTIVITY}`, '--format=%x1e%cI', '--shortstat', at.sha]),
   ])
   if (log === undefined) return undefined
-  const entries = parseLog(log)
+  const onLine = new Set([...log.matchAll(/(?:^|\x1e)\s*([0-9a-f]{40})\x1f/g)].map(m => m[1]))
+  const entries = parseLog(log, await offLineTags(repo.root, tags, onLine))
   const index = { repo: { id: repo.id, name: repo.name, ...(webOf(remote) ? { url: webOf(remote) } : {}) }, ref: at.ref, sha: at.sha, entries, isCut: entries.length >= KEEP_COMMITS, activity: parseActivity(activity) }
-  cache.set(repo.id, { sha: at.sha, index })
+  cache.set(repo.id, { key, index })
   return index
 }
 
