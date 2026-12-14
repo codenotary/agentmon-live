@@ -254,6 +254,10 @@ One searchable stream of your prompts, Claude's answers, tool calls and subagent
 
 Ask Claude for a view of your own: "make a cost view, hide the log, orange accent". Claude writes it as a small JSON file, and the page switches to it. A view orders and hides sections, adds stats and lists read from the session, and sets the colours, all from a fixed catalog of parts the page trusts. The menu in the top bar goes back to the default page. The [guide](docs/guide.md#custom-web-views) has the format.
 
+### Project review
+
+**Review** in the top bar (or `/agentmon review`) shows what a project built, month by month, from its git history: merged PRs and other commits, each linked to its PR or commit and to the first release that has it, with version bumps folded away. It opens with no live session, for the projects your sessions work in. Ask Claude to "write the project review" and it turns that history into a few chapters, each citing the changes behind it; the page drops any claim it cannot trace to a commit. A tag shows a change is in the codebase, never that it was deployed or used. The [guide](docs/guide.md#project-review) has the details.
+
 ## Cost and privacy
 
 - **Your session stays on your machine.** The web view listens on `127.0.0.1` only, the last state of the five most recent sessions is kept in `~/.claude/agentmon-live/history/` for your account alone, and what AgentMon learns is kept in Claude Code's local plugin store. Secrets are masked before they are shown.

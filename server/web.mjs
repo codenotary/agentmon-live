@@ -11,6 +11,7 @@ import { codexHome, readCodex, withAgents } from './codex.mjs'
 import { MAX_SNAPSHOT as MAX_BODY, readSpool } from './spool.mjs'
 import { otlpTarget, postOtlp, toOtlp } from './otlp.mjs'
 import { readViews, SHIPPED } from './views.mjs'
+import { makeRepos, readIndex, readReview, reviewsDir } from './review.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const NAME = 'agentmon-live'
@@ -49,7 +50,7 @@ const HEADERS = {
 
 // Which server is newer: file times, because a rebuild keeps the version and a total order stops two sessions replacing each other in turn.
 function stampOfFiles() {
-  return Math.max(...['app.html', 'web.mjs', 'kiro.mjs', 'codex.mjs', 'spool.mjs', 'otlp.mjs', 'views.mjs'].map(f => statSync(join(HERE, f)).mtimeMs))
+  return Math.max(...['app.html', 'web.mjs', 'kiro.mjs', 'codex.mjs', 'spool.mjs', 'otlp.mjs', 'views.mjs', 'review.mjs'].map(f => statSync(join(HERE, f)).mtimeMs))
 }
 
 // One secret per account, in a file only that account reads: another account's process on this machine can reach the port, not the sessions.
@@ -234,6 +235,27 @@ function serve(port, fixture, isOpen) {
   const viewsDir = join(stateDir(), 'views')
   let views = JSON.stringify(readViews(viewsDir, SHIPPED))
 
+  // The Review page: projects found from the folders sessions work in, never from a path a page sends.
+  const repos = makeRepos()
+  const indexes = new Map()
+  const cwdOf = json => {
+    try {
+      return JSON.parse(json)?.session?.cwd
+    } catch {
+      return undefined
+    }
+  }
+  const knownRepos = () => repos([...[...sessions].map(([id, s]) => [id, cwdOf(s.json)]), ...ended.filter(([id]) => !sessions.has(id)).map(([id, s]) => [id, cwdOf(s.json)])])
+  const answerReview = async (res, path) => {
+    const list = await knownRepos()
+    if (path === '/reviews') return reply(res, 200, 'application/json', JSON.stringify({ repos: list.map(({ id, name, sessions: ids }) => ({ id, name, sessions: ids })) }))
+    const repo = list.find(r => r.id === path.slice('/review/'.length))
+    if (!repo) return reply(res, 404, 'text/plain', 'not found')
+    const index = await readIndex(repo, indexes)
+    if (!index) return reply(res, 404, 'text/plain', 'no history')
+    return reply(res, 200, 'application/json', JSON.stringify({ ...index, ...readReview(reviewsDir(), index) }))
+  }
+
   if (fixture) sessions.set('fixture', { json: JSON.stringify(JSON.parse(readFileSync(fixture, 'utf8'))), at: Infinity })
 
   const server = createServer((req, res) => {
@@ -278,6 +300,11 @@ function serve(port, fixture, isOpen) {
         clients.add(res)
         req.on('close', () => clients.delete(res))
         return undefined
+      }
+      // Read from this machine's git for a tab of this account: never through Kiro Crew's gateway, never on the stream.
+      if (path === '/reviews' || /^\/review\/[0-9a-f]{16}$/.test(path)) {
+        if (req.isProxied || !isReader(req, query)) return forbid(res)
+        return void answerReview(res, path).catch(() => reply(res, 500, 'text/plain', 'failed'))
       }
       return reply(res, 404, 'text/plain', 'not found')
     }
@@ -602,7 +629,7 @@ const STARS_URL = 'https://github.com/codenotary/agentmon-live'
 
 // The regex is what makes `cmd /c` safe here: it leaves no character the Windows shell would act on.
 function open(url) {
-  if (url !== STARS_URL && !/^http:\/\/127\.0\.0\.1:\d{1,5}\/?(\?c=[0-9a-f]{32})?$/.test(url ?? '')) return Promise.resolve(2)
+  if (url !== STARS_URL && !/^http:\/\/127\.0\.0\.1:\d{1,5}\/?(\?c=[0-9a-f]{32})?(#review)?$/.test(url ?? '')) return Promise.resolve(2)
   const argv = process.platform === 'win32' ? ['cmd', '/c', 'start', '', url] : [process.platform === 'darwin' ? 'open' : 'xdg-open', url]
   return new Promise(resolve => {
     const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', windowsHide: true, env: desktopEnv() })

@@ -385,7 +385,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'agentmon',
       description: t.commandDescription,
-      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|learn|memory|debug]`,
+      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|review|learn|memory|debug]`,
     })
     cwd = e.cwd
     turn.root = cwd
@@ -503,10 +503,10 @@ export const register: Register = on => {
       $.clock.after(0, () => checkNow($, turn, lastAnswer, workRef()))
       return { text: t.checking }
     }
-    if (arg === 'open') {
+    if (arg === 'open' || arg === 'review') {
       if (!cfg.webOn) return { text: cfg.web ? t.web.nextSession : t.web.off }
       if (!cfg.webUrl) return { text: t.web.failed }
-      const { isOpen, link } = await openBrowser($)
+      const { isOpen, link } = await openBrowser($, arg === 'review' ? '#review' : '')
       return { text: isOpen ? t.web.opened(cfg.webUrl) : t.web.noBrowser(link) }
     }
     // What past sessions taught: `learn [dir]` reads transcripts into the store, `memory` checks the memory files.

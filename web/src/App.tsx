@@ -10,6 +10,7 @@ import { nextRow, SECTION_KEYS, titleFor } from './format.ts'
 import { labelsOf, lastKnown, pageOf, type Labels, type Page } from './labels.ts'
 import { jumpTo, Nav, sectionsOf, type Section } from './Nav.tsx'
 import { Palette } from './Palette.tsx'
+import { Review } from './panels/Review.tsx'
 import { Calls } from './panels/Calls.tsx'
 import { Events } from './panels/Events.tsx'
 import { Instruments } from './panels/Instruments.tsx'
@@ -127,7 +128,8 @@ export function App() {
   const p = useMemo(() => l?.page ?? pageOf(s), [l, s])
   const events = (s && st.events.get(s.session.id)) || NO_EVENTS
   const view = useMemo(() => viewOf(st.views, st.viewName), [st.views, st.viewName])
-  const sections = s && l ? sectionsOf(s, p, events, view) : []
+  const isReview = st.mode === 'review'
+  const sections = s && l && !isReview ? sectionsOf(s, p, events, view) : []
   const isShipped = st.views.views.find(x => x.name === st.viewName)?.isShipped === true
   const viewNotes = useMemo(() => notesOf(view, s, isShipped), [view, s, isShipped])
   const isFirstDraw = useRef(true)
@@ -204,10 +206,11 @@ export function App() {
       {sections.length ? <Nav sections={sections} label={p.jumpTo} /> : null}
       <main className="flex min-w-0 flex-1 flex-col gap-4 px-4 pt-[26px] pb-10 sm:px-8" data-no-signal={isStopped || undefined}>
         {st.isDown ? <div className="panel !border-bad bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad" role="status">{st.isRefused ? p.refused : p.disconnected}{s ? <> <LastUpdate s={s} p={p} className="lg:hidden" /></> : null}</div> : null}
-        {s && !st.isDown && isStopped ? <div className="panel flex flex-wrap items-center gap-x-3 gap-y-1 !border-warn bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn" role="status" data-testid="silent-banner">{p.sessionSilent} <LastUpdate s={s} p={p} className="lg:hidden" /><button type="button" className="ml-auto underline" data-testid="dismiss" onClick={() => dismiss(s.session.id)}>{p.dismiss}</button></div> : null}
-        {s && !isCurrent ? <div className="panel !border-warn bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn" role="status">{p.update}</div> : null}
-        {!s && !st.isDown ? <Standby text={p.noSessions} /> : null}
-        {s && l ? <div key={s.session.id} className="fade-in flex min-w-0 flex-col gap-4"><ViewNotes notes={viewNotes} p={p} />{sections.map(x => <PageSection key={x.id} x={x} isCollapsed={st.collapsed.has(x.id)}><PartGuard s={s} text={p.update}><Part view={x.id} blocks={x.blocks} s={s} l={l} p={p} events={events} trend={st.trends.get(s.session.id)} /></PartGuard></PageSection>)}</div> : null}
+        {isReview ? <Review p={p} lang={s?.lang ?? 'en'} /> : null}
+        {!isReview && s && !st.isDown && isStopped ? <div className="panel flex flex-wrap items-center gap-x-3 gap-y-1 !border-warn bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn" role="status" data-testid="silent-banner">{p.sessionSilent} <LastUpdate s={s} p={p} className="lg:hidden" /><button type="button" className="ml-auto underline" data-testid="dismiss" onClick={() => dismiss(s.session.id)}>{p.dismiss}</button></div> : null}
+        {!isReview && s && !isCurrent ? <div className="panel !border-warn bg-warn-soft px-3.5 py-2.5 text-[13px] text-warn" role="status">{p.update}</div> : null}
+        {!isReview && !s && !st.isDown ? <Standby text={p.noSessions} /> : null}
+        {!isReview && s && l ? <div key={s.session.id} className="fade-in flex min-w-0 flex-col gap-4"><ViewNotes notes={viewNotes} p={p} />{sections.map(x => <PageSection key={x.id} x={x} isCollapsed={st.collapsed.has(x.id)}><PartGuard s={s} text={p.update}><Part view={x.id} blocks={x.blocks} s={s} l={l} p={p} events={events} trend={st.trends.get(s.session.id)} /></PartGuard></PageSection>)}</div> : null}
       </main>
       </div>
       <Palette s={s} p={p} sections={sections} />

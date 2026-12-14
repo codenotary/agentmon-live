@@ -37,6 +37,7 @@ Languages: English (default), German, French, Spanish, Chinese and Japanese.
 | `/agentmon details` | Shows cut-off texts whole (`d` in the pane) |
 | `/agentmon steps <category>` | Shows one category of the turn steps alone in the pane: `you`, `model`, `shell`, `files`, `web`, `browser`, `agents`, `skills`, `hooks`, `mcp` or `memory`. `/agentmon steps` shows all again |
 | `/agentmon open` | Opens the web view in your browser (`o` in the pane; see Web view) |
+| `/agentmon review` | Opens the web view on its Review page (see Project review) |
 | `/agentmon learn [dir]` | Learns from this project's past transcripts (or the `.jsonl` files in `dir`) |
 | `/agentmon memory` | Checks the memory and instruction files now and lists what it found: paths that no longer exist (absolute, `~/` and project-relative; `/tmp` is skipped), a memory with no `name` or `description`, a `description` that needs quotes, names used twice, `MEMORY.md` out of step, oversized or copied content |
 | `/agentmon bench` | Compares this project's sessions with and without the mod, and the last 7 days |
@@ -169,6 +170,18 @@ With no desktop session there, the server still listens on the remote machine, s
 ```sh
 ssh -L 47311:127.0.0.1:47311 <user>@<host>
 ```
+
+### Project review
+
+**Review** in the web view's top bar, or `/agentmon review`, swaps the live sessions for a review of a project's history; **Live sessions** goes back, and the address (`#review`) keeps the page over a reload. It works with no session running.
+
+- **Which projects.** The git projects that the live and recently ended sessions work in, each once however many worktrees it has. The page opens on the shown session's project. The server finds them from the sessions' folders; the page never sends a path.
+- **What it reads.** The first-parent history of `main` (else `master`, else what is checked out), the newest 2000 commits, pinned to the commit shown at the bottom. A GitHub merge commit or a subject ending in `(#n)` counts as a PR, titled by the PR's title. Version bumps, releases and merges of the base branch are folded away and counted. Each change names the first tag that contains it, or *not released yet*. A tag shows the change is in the codebase; deployment and use are unknown, and the page says so.
+- **Periods.** Full history, or one of the last twelve months with commits, by the committer date in its own time zone.
+- **Links.** To the project's GitHub page only, from `origin`, with any user name or token taken out; another host shows plain ids.
+- **The story.** Ask Claude in the project to "write the project review". Through the `agentmon-review` skill it runs `node <plugin root>/server/review-check.mjs index`, reads the changes, and writes `~/.claude/agentmon-live/reviews/<project id>.json`: a title, a lead, chapters with a body, an *achieved* line and the PRs (`#20`) or commits they cite, and an open question. A chapter shows in every month one of its changes landed in. The page leaves out a chapter that cites nothing of this history and lists what it left out under **Left out of the review file**; `review-check.mjs check` prints the same. Text only, at most 64 KB.
+- **Where it opens.** On this computer only: the Review routes need the tab's pass, are not sent on the live stream, and Kiro Crew's gateway cannot reach them.
+- **Print** prints the review without the top bar and the buttons.
 
 ### Custom web views
 

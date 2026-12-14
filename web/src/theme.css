@@ -319,3 +319,14 @@ html.theme-fade, html.theme-fade * { transition: background-color .15s, color .1
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The Review page */
+.review-chapter { position: relative; padding-left: 22px; border-left: 2px solid var(--line); }
+.review-chapter::before { content: ""; position: absolute; top: 3px; left: -7px; width: 12px; height: 12px; border-radius: 50%; background: var(--signal-bright); box-shadow: 0 0 0 4px var(--signal-soft); }
+.review-done { position: relative; padding-left: 22px; }
+.review-done::before { content: "✓"; position: absolute; left: 0; top: 0; color: var(--good); font-weight: 700; }
+@media print {
+  header, .side-nav, .no-print, .notice { display: none !important; }
+  .review .panel { break-inside: avoid; box-shadow: none; }
+  .review details { display: block; }
+}

@@ -404,9 +404,10 @@ export async function stopWeb($: EngineInterface, sessionId: string): Promise<vo
 }
 
 // With the link it tried, for the person to open by hand when no browser came up.
-export async function openBrowser($: EngineInterface): Promise<{ isOpen: boolean; link: string }> {
+// `#review` opens the Review page instead of the live sessions.
+export async function openBrowser($: EngineInterface, page: '' | '#review' = ''): Promise<{ isOpen: boolean; link: string }> {
   if (!cfg.webUrl) return { isOpen: false, link: '' }
-  const link = await openLink($)
+  const link = `${await openLink($)}${page}`
   return { isOpen: await openUrl($, link), link }
 }
 
