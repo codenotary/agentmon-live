@@ -26,6 +26,8 @@
 
 [![The web view during a session: dials and rulers fill up while the main session starts subagents and the agent flow grows](docs/web/live.gif)](#the-web-view)
 
+[![The Review page: a project's story from its Git history, one chapter's evidence down to the commit and release, and the year's Wrapped](docs/web/review.gif)](https://codenotary.github.io/agentmon-live/review/)
+
 ## Install
 
 In a Claude Code session (2.1.308 or later):
