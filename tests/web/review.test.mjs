@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeGithub, makeRepos, parseActivity, parseLog, parsePrs, readIndex, readReview, readWork, repoOf, shapeReview, shapeRows, webOf } from '../../server/review.mjs'
-import { addStats, cardFile, cardOf, chaptersIn, inside, isYear, yearsOf, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
+import { addStats, cardFile, cardOf, chaptersIn, costTicks, timelineOf, inside, isYear, yearsOf, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, statsOf, summaryOf } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
@@ -371,6 +371,44 @@ test('a year is a period of its own, the Wrapped view, holding its months', () =
   assert.equal(year.merged, 1)
   assert.equal(year.commits, 5)
   assert.equal(cardFile('widget', '2026'), 'widget-review-2026.png')
+})
+
+test('the cost chart buckets a month by day and longer spans by week, with cost and what landed', () => {
+  const at = iso => Date.parse(iso)
+  const index = {
+    repo: { id: 'a', name: 'a' }, ref: 'main', sha: 'x', isCut: false,
+    entries: [
+      { sha: '1', at: '2026-11-03T10:00:00+01:00', title: 'Count', pr: 7 },
+      { sha: '2', at: '2026-11-03T11:00:00+01:00', title: 'Fix a typo' },
+      { sha: '3', at: '2026-11-04T11:00:00+01:00', title: 'Bump the version', isRoutine: true, released: ['v1'] },
+      { sha: '4', at: '2026-12-20T09:00:00+01:00', title: 'Later', pr: 9 },
+    ],
+    work: [{ at: at('2026-11-03T09:00:00'), turns: 1, editTurns: 0, verified: 0, passed: 0, blocks: 0, calls: 1, errors: 0, usd: 2.5 }, { at: at('2026-11-03T15:00:00'), turns: 1, editTurns: 0, verified: 0, passed: 0, blocks: 0, calls: 1, errors: 0, usd: 1.25 }, { at: at('2026-11-10T15:00:00'), turns: 1, editTurns: 0, verified: 0, passed: 0, blocks: 0, calls: 1, errors: 0 }],
+  }
+  const nov = timelineOf(index, '2026-11')
+  assert.equal(nov.unit, 'day')
+  assert.equal(nov.buckets.length, 30)
+  assert.equal(nov.buckets[0].day, '2026-11-01')
+  assert.deepEqual(nov.buckets[2], { day: '2026-11-03', usd: 3.75, sessions: 2, commits: 1, prs: [7], releases: [] })
+  // The version bump carries the release but is no commit of the work.
+  assert.deepEqual(nov.buckets[3], { day: '2026-11-04', usd: 0, sessions: 0, commits: 0, prs: [], releases: ['v1'] })
+  // A session with no cost still counts, at $0.
+  assert.equal(nov.buckets[9].sessions, 1)
+  assert.equal(nov.maxUsd, 3.75)
+  assert.equal(nov.hasCost, true)
+  // Nov 3 to Dec 20 is 48 days: still by day. With a session in October, it runs past 62 days and goes by week from Monday.
+  assert.equal(timelineOf(index, '').unit, 'day')
+  const long = timelineOf({ ...index, work: [...index.work, { ...index.work[0], at: at('2026-09-30T09:00:00') }] }, '')
+  assert.equal(long.unit, 'week')
+  assert.equal(long.buckets[0].day, '2026-09-28')
+  assert.ok(long.buckets.every(b => new Date(`${b.day}T00:00:00Z`).getUTCDay() === 1))
+  assert.equal(long.buckets.reduce((n, b) => n + b.prs.length, 0), 2)
+  assert.deepEqual(timelineOf({ ...index, entries: [], work: [] }, ''), { unit: 'day', buckets: [], hasCost: false, maxUsd: 0 })
+  assert.equal(timelineOf({ ...index, work: [] }, '2026-11').hasCost, false)
+  assert.deepEqual(costTicks(3.75), [2, 4])
+  assert.deepEqual(costTicks(182), [100, 200])
+  assert.deepEqual(costTicks(0.4), [0.2, 0.4])
+  assert.deepEqual(costTicks(0), [])
 })
 
 // The server's routes, as the page asks them.

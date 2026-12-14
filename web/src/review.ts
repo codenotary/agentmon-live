@@ -267,3 +267,74 @@ export function cardFile(project: string, period: string): string {
   const name = project.replace(/[^\w.-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'project'
   return `${name}-review${period ? `-${period}` : ''}.png`
 }
+
+// The cost chart: the period cut into days (a month, or up to nine weeks of history) or weeks (from Monday), each with
+// the cost of the sessions AgentMon recorded that started in it, and what landed on the branch: PRs merged, other
+// commits, releases. A session's whole cost counts on the day it started.
+export type Bucket = { day: string; usd: number; sessions: number; commits: number; prs: number[]; releases: string[] }
+export type Timeline = { unit: 'day' | 'week'; buckets: Bucket[]; hasCost: boolean; maxUsd: number }
+
+const MAX_DAYS = 62
+const dayOfTime = (at: number): string => {
+  const d = new Date(at)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+// Calendar arithmetic on 'YYYY-MM-DD', in UTC so a change of clock time never skips or repeats a day.
+const addDays = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+const mondayOf = (day: string): string => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7))
+const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
+
+export function timelineOf(index: ReviewIndex, period: string): Timeline {
+  const entries = inPeriod(index.entries, period).filter(e => isDay(dayOf(e)))
+  const rows = (index.work ?? []).filter(r => inside(period, monthOfTime(r.at)))
+  const days = [...entries.map(dayOf), ...rows.map(r => dayOfTime(r.at))].sort()
+  let from = days[0]
+  let to = days.at(-1)
+  // A month spans the whole month, so its days line up whatever landed when.
+  if (/^\d{4}-\d{2}$/.test(period)) {
+    from = `${period}-01`
+    to = addDays(`${monthAfter(period)}-01`, -1)
+  }
+  if (!from || !to) return { unit: 'day', buckets: [], hasCost: false, maxUsd: 0 }
+  const unit = daysBetween(from, to) + 1 > MAX_DAYS ? 'week' : 'day'
+  const keyOf = (day: string) => (unit === 'week' ? mondayOf(day) : day)
+  const buckets = new Map<string, Bucket>()
+  for (let d = keyOf(from); d <= to; d = addDays(d, unit === 'week' ? 7 : 1)) buckets.set(d, { day: d, usd: 0, sessions: 0, commits: 0, prs: [], releases: [] })
+  for (const r of rows) {
+    const b = buckets.get(keyOf(dayOfTime(r.at)))
+    if (!b) continue
+    b.usd += r.usd ?? 0
+    b.sessions += 1
+  }
+  // Releases from every commit, as version bumps carry most tags; PRs and commits from the work alone.
+  for (const e of entries) {
+    const b = buckets.get(keyOf(dayOf(e)))
+    if (b && e.released) b.releases.push(...e.released)
+  }
+  for (const e of changesOf(entries)) {
+    const b = buckets.get(keyOf(dayOf(e)))
+    if (!b) continue
+    if (e.pr) b.prs.push(e.pr)
+    else b.commits += 1
+  }
+  const list = [...buckets.values()].map(b => ({ ...b, usd: Math.round(b.usd * 100) / 100 }))
+  const maxUsd = Math.max(0, ...list.map(b => b.usd))
+  return { unit, buckets: list, hasCost: maxUsd > 0, maxUsd }
+}
+
+const monthAfter = (month: string): string => {
+  const [y, m] = month.split('-').map(Number)
+  return m === 12 ? `${y! + 1}-01` : `${y}-${String(m! + 1).padStart(2, '0')}`
+}
+
+// Gridline steps for a cost axis: 1, 2 or 5 times a power of ten, three or four of them up to the top.
+export function costTicks(max: number): number[] {
+  if (max <= 0) return []
+  const raw = max / 3
+  const pow = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 5, 10].map(f => f * pow).find(s => s >= raw) ?? raw
+  const ticks: number[] = []
+  for (let v = step; v < max + step; v += step) ticks.push(Math.round(v * 100) / 100)
+  return ticks
+}

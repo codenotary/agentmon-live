@@ -264,7 +264,17 @@ export const PAGE_EN = {
   "reviewWrappedTitle": "{year} in code",
   "reviewStarAsk": "Glad this helped? A GitHub star helps other developers find AgentMon Live.",
   "reviewStarLink": "Star on GitHub",
-  "reviewStarDismiss": "Not now"
+  "reviewStarDismiss": "Not now",
+  "reviewCostChart": "Cost over time",
+  "reviewCostDay": "Recorded session cost by the day each session started, with what landed on the branch that day.",
+  "reviewCostWeek": "Recorded session cost by the week each session started, with what landed on the branch that week.",
+  "reviewCostNone": "No session cost recorded in this period.",
+  "reviewCostTable": "Show as a table",
+  "reviewCostCol": "Cost",
+  "reviewCostSessions": "sessions: {n}",
+  "reviewWeekOf": "Week of {day}",
+  "reviewWeek": "Week",
+  "reviewDay": "Day"
 }
 
 export type Page = typeof PAGE_EN

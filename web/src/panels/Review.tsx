@@ -5,6 +5,7 @@ import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
 import { addStats, cardFile, cardOf, changesOf, isYear, yearsOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
 import { saveCard } from '../shareCard.ts'
+import { CostChart } from './CostChart.tsx'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
 // shortcut: a long period lists its first 60 changes until asked for all; page the list if a project merges far more.
@@ -319,6 +320,7 @@ export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; 
             <section className="rv-behind" aria-label={p.reviewBehind}>
               <div className="rv-behind-head"><h2>{p.reviewBehind}</h2><span>{p.reviewSources}</span></div>
               <Tiles s={projectStats} p={p} />
+              <CostChart index={index} period={period} p={p} lang={lang} />
               <small>{p.reviewWorkNote}</small>
             </section>
           ) : null}
