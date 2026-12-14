@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { brief, describe, failLine, findCheck, findChecks, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
+import { brief, describe, dropHeredocs, failLine, findCheck, findChecks, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
 import { bump } from '../hooks/insights'
 
 test('findCheck on a 200 KB command of unterminated heredocs stays fast', () => {
@@ -9,6 +9,17 @@ test('findCheck on a 200 KB command of unterminated heredocs stays fast', () => 
   const t = performance.now()
   expect(findCheck(command)?.kind).toBe('test')
   expect(performance.now() - t).toBeLessThan(2000)
+})
+
+test('dropHeredocs takes out each closed heredoc and leaves an unclosed opener', () => {
+  expect(dropHeredocs('cat <<EOF > a\nnpm test\nEOF\nnpm run lint')).toBe('cat \nnpm run lint')
+  expect(dropHeredocs("cat <<-'X'\n  body\n  X\ndone")).toBe('cat \ndone')
+  // An opener whose tag never closes stays, and a later one on the line is tried.
+  expect(dropHeredocs('a <<A <<B\nbody\nB\nnext')).toBe('a <<A \nnext')
+  expect(dropHeredocs('cat <<EOF\nnpm test')).toBe('cat <<EOF\nnpm test')
+  // Two in a row, and an empty one.
+  expect(dropHeredocs('x <<A\n1\nA\ny <<B\nB\nz')).toBe('x \ny \nz')
+  expect(findCheck('cat <<EOF\nnpm test\nEOF')).toBeUndefined()
 })
 
 test('outcomeOf reads the summary before test names', () => {

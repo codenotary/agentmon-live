@@ -15,8 +15,10 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
 const CHECK = join(HERE, '../../server/review-check.mjs')
 const hasGit = spawnSync('git', ['--version']).status === 0
+// The demo's story cites commits of main's whole history: a shallow clone (CI's default checkout) has too few of them.
+const hasHistory = hasGit && spawnSync('git', ['-C', join(HERE, '../..'), 'rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).stdout.trim() === 'false'
 
-test('static Review demo ships the page and public git evidence without session data', { skip: !hasGit }, t => {
+test('static Review demo ships the page and public git evidence without session data', { skip: !hasHistory }, t => {
   const dir = mkdtempSync(join(tmpdir(), 'agentmon-demo-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   execFileSync(process.execPath, [join(HERE, '../../scripts/review-demo.mjs'), dir], {
