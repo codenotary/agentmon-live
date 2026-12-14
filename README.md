@@ -20,7 +20,7 @@
 
 <p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Try the Review page in your browser</a> · Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a></p>
 
-<p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#how-it-compares">How it compares</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#more">More</a></p>
+<p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#how-it-compares">How it compares</a> · <a href="#more">More</a></p>
 
 [![AgentMon Live demo: the done gate catches a failing test before Claude stops](docs/demo.png)](https://asciinema.org/a/1270436)
 
@@ -181,17 +181,6 @@ On another machine, forward the port under the same number and open the same add
 
 Speaks English, German, French, Spanish, Chinese and Japanese, and follows your terminal's language. The [guide](docs/guide.md) has the details, including everything the done gate checks.
 
-## How it compares
-
-AgentMon checks the agent's work; most tools around Claude Code report on it. They run side by side.
-
-| Tool | What it is for | What AgentMon adds |
-| --- | --- | --- |
-| Claude Code's own [`/goal`](https://code.claude.com/docs/en/goal) | Keeps Claude working until a model agrees your condition is met, judged from the conversation alone | A check of the facts behind the claim on every turn, with no condition to write: stale test results, test runs that selected no tests, weakened tests |
-| [claude-hud](https://github.com/jarrodwatts/claude-hud) | Context use, rate limits, active tools, running agents and todos in the status line under the input | The done gate, the attention score, a browser view and learning across sessions |
-| [ccusage](https://github.com/ccusage/ccusage) | Token and cost reports from local data, per day, week, month, session and 5-hour block, for several agent CLIs, and a status line | What the agent does while it spends: its calls, files and checks, and whether "done" holds |
-| [ccstatusline](https://github.com/sirmalloc/ccstatusline) | Status lines you build from widgets, such as model, git, tokens and 5-hour and weekly usage | The work itself, call by call, and a check of it |
-
 ## The pane
 
 ![AgentMon Live pane, section by section: header, Focus, running call, Insights, done gate, changes and verification, Usage, tool history, subagents and session log](docs/pane-explained.png)
@@ -320,6 +309,17 @@ It is off by default and sends numbers only: no prompt, command or path. Turn it
 For Datadog, point the endpoint at the Datadog Agent's OTLP receiver, `http://localhost:4318`. Import [`docs/grafana/agentmon.json`](docs/grafana/agentmon.json) for a ready dashboard. To try it all locally first, run `docker run -d --name agentmon-lgtm -p 127.0.0.1:3300:3000 -p 127.0.0.1:14318:4318 grafana/otel-lgtm:0.11.10`, then use `http://127.0.0.1:14318` as the endpoint and open Grafana at `http://localhost:3300`.
 
 This is an early preview: metric names and labels may still change. The [guide](docs/guide.md#send-to-datadog-or-grafana-cloud) lists every metric and its labels.
+
+## How it compares
+
+AgentMon checks the agent's work; most tools around Claude Code report on it. They run side by side.
+
+| Tool | What it is for | What AgentMon adds |
+| --- | --- | --- |
+| Claude Code's own [`/goal`](https://code.claude.com/docs/en/goal) | Keeps Claude working until a model agrees your condition is met, judged from the conversation alone | A check of the facts behind the claim on every turn, with no condition to write: stale test results, test runs that selected no tests, weakened tests |
+| [claude-hud](https://github.com/jarrodwatts/claude-hud) | Context use, rate limits, active tools, running agents and todos in the status line under the input | The done gate, the attention score, a browser view and learning across sessions |
+| [ccusage](https://github.com/ccusage/ccusage) | Token and cost reports from local data, per day, week, month, session and 5-hour block, for several agent CLIs, and a status line | What the agent does while it spends: its calls, files and checks, and whether "done" holds |
+| [ccstatusline](https://github.com/sirmalloc/ccstatusline) | Status lines you build from widgets, such as model, git, tokens and 5-hour and weekly usage | The work itself, call by call, and a check of it |
 
 ## More
 
