@@ -79,26 +79,30 @@ export async function readSpend(dir = transcriptsDir(), cache = new Map()) {
 
 const folded = path => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
-// A project's folders: its main checkout and its worktrees. A worktree since removed still counts if it was inside one of them.
+// A project's folders: its main checkout and its worktrees, each with the branch it is on. A worktree since removed still counts if it was inside one of them.
 export async function foldersOf(root) {
   const out = await git(root, ['worktree', 'list', '--porcelain'])
-  return [root, ...[...(out ?? '').matchAll(/^worktree (.+)$/gm)].map(m => m[1].trim())]
+  // git lists the main checkout first; it changes branches, so the one it is on now says nothing about past requests.
+  const listed = (out ?? '').split(/\r?\n\r?\n/).map((block, i) => ({ path: /^worktree (.+)$/m.exec(block)?.[1].trim(), branch: i ? /^branch refs\/heads\/(.+)$/m.exec(block)?.[1].trim() : undefined }))
+  return [{ path: root }, ...listed.filter(f => f.path)]
 }
 
 const cents = v => Math.round(v * 100) / 100
 
 // What each PR cost: the requests sent on its branch in the project's folders. A branch name used again goes to the first PR still open that day, else to the last.
 // `months` holds all the project's spending, and the part on no PR's branch.
+// shortcut: a session started outside git writes HEAD for the branch, so its worktree's branch of today counts; read the reflog if worktrees change branches often.
 export function costsOf(rows, folders, prs, ref) {
-  const inside = folders.map(folded)
+  const inside = folders.map(f => ({ ...f, path: folded(f.path) })).sort((a, b) => b.path.length - a.path.length)
   const byBranch = new Map()
   for (const pr of [...prs].sort((a, b) => a.n - b.n)) if (pr.branch && pr.branch !== ref) byBranch.set(pr.branch, [...(byBranch.get(pr.branch) ?? []), pr])
   const found = new Map()
   const months = {}
   for (const row of rows) {
     const cwd = folded(row.cwd)
-    if (!inside.some(f => cwd === f || cwd.startsWith(`${f}/`))) continue
-    const named = byBranch.get(row.branch) ?? []
+    const folder = inside.find(f => cwd === f.path || cwd.startsWith(`${f.path}/`))
+    if (!folder) continue
+    const named = byBranch.get(row.branch === 'HEAD' ? folder.branch : row.branch) ?? []
     const pr = named.find(p => !(p.merged ?? p.closed) || localDay(p.merged ?? p.closed) >= row.day) ?? named.at(-1)
     const month = (months[row.day.slice(0, 7)] ??= { usd: 0, other: 0 })
     month.usd += row.usd

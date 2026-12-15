@@ -12,7 +12,7 @@ export type WorkRow = { at: number; turns: number; editTurns: number; verified: 
 export type Pr = { n: number; title?: string; state: 'OPEN' | 'MERGED' | 'CLOSED'; created: string; merged?: string; closed?: string; decision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' }
 // What the requests sent on each PR's branch cost, with the day of the last one, and by month all the project's spending and the part on no PR's branch.
 export type Spend = { prs: { n: number; usd: number; last: string }[]; months: Record<string, { usd: number; other: number }> }
-export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[]; activity?: Record<string, Activity>; work?: WorkRow[]; prs?: Pr[]; spend?: Spend }
+export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[]; activity?: Record<string, Activity>; work?: WorkRow[]; prs?: Pr[]; spend?: Spend | null }
 export type RepoItem = { id: string; name: string; sessions: string[] }
 
 // shortcut: the last twelve months with commits as chips, add a date range when someone reviews further back.
@@ -35,16 +35,15 @@ export const inPeriod = (entries: readonly ReviewEntry[], period: string): Revie
 // The years the periods reach, newest first: one Wrapped view each.
 export const yearsOf = (periods: readonly string[]): string[] => [...new Set(periods.map(p => p.slice(0, 4)))].filter(y => isYear(y)).sort().reverse()
 
-export type Summary = { prs: number; commits: number; releases: string[]; routine: number; reverts: number }
+export type Summary = { prs: number; commits: number; releases: string[]; reverts: number }
 
-// Each commit counts once: a PR merge as a PR, anything else on the line as a commit. Routine ones are counted apart.
+// Each commit counts once: a PR merge as a PR, anything else on the line as a commit; routine ones stay out.
 export function summaryOf(entries: readonly ReviewEntry[]): Summary {
   const kept = entries.filter(e => !e.isRoutine)
   return {
     prs: kept.filter(e => e.pr !== undefined).length,
     commits: kept.filter(e => e.pr === undefined).length,
     releases: entries.flatMap(e => e.released ?? []),
-    routine: entries.length - kept.length,
     reverts: kept.filter(e => e.isRevert).length,
   }
 }
@@ -146,7 +145,7 @@ export type Stats = {
 }
 
 // The project's spending in a period, and the part on no PR's branch.
-export function spentIn(spend: Spend | undefined, period: string): { usd: number; other: number } {
+export function spentIn(spend: Spend | null | undefined, period: string): { usd: number; other: number } {
   const months = Object.entries(spend?.months ?? {}).filter(([m]) => within(period, m)).map(([, v]) => v)
   const sum = (k: 'usd' | 'other') => Math.round(months.reduce((n, v) => n + v[k], 0) * 100) / 100
   return { usd: sum('usd'), other: sum('other') }
@@ -287,7 +286,9 @@ export function cardFile(project: string, period: string): string {
 export type PricedPr = { n: number; title: string; usd: number; day: string; state: Pr['state'] }
 
 export function pricedPrs(index: ReviewIndex, period: string): PricedPr[] {
-  const landed = new Map(index.entries.filter(e => e.pr !== undefined).map(e => [e.pr, e]))
+  // Newest first, and an older subject can end in the same number, an issue's for one: the newest is the PR.
+  const landed = new Map<number, ReviewEntry>()
+  for (const e of index.entries) if (e.pr !== undefined && !landed.has(e.pr)) landed.set(e.pr, e)
   const listed = new Map((index.prs ?? []).map(p => [p.n, p]))
   return (index.spend?.prs ?? []).flatMap(({ n, usd, last }) => {
     const [pr, e] = [listed.get(n), landed.get(n)]
@@ -297,6 +298,12 @@ export function pricedPrs(index: ReviewIndex, period: string): PricedPr[] {
     return inside(period, day.slice(0, 7)) ? [{ n, title: e?.title ?? pr.title ?? '', usd, day, state: pr.state }] : []
   })
 }
+
+// What the timeline and its table list: the changes, and a routine PR whose cost is known.
+export const shownOf = (entries: readonly ReviewEntry[], priced: readonly PricedPr[]): ReviewEntry[] => entries.filter(e => !e.isRoutine || priced.some(c => c.n === e.pr))
+
+// Claude Code deletes a transcript after 30 days unless its settings say otherwise, so a cost from before this day can be too low.
+export const wholeSince = (now: number): string => addDays(dayOfTime(now), -30)
 
 // The timeline: the period cut into days (a month, or up to nine weeks of history) or weeks (from Monday), each with the
 // PRs whose cost is known, the dearest first, and what landed on the branch: PRs merged, other commits, releases.
@@ -336,11 +343,11 @@ export function timelineOf(index: ReviewIndex, period: string): Timeline {
     const b = buckets.get(keyOf(dayOf(e)))
     if (b && e.released) b.releases.push(...e.released)
   }
-  for (const e of changesOf(entries)) {
+  for (const e of shownOf(entries, priced)) {
     const b = buckets.get(keyOf(dayOf(e)))
     if (!b) continue
-    if (e.pr) b.prs.push(e.pr)
-    else b.commits += 1
+    if (!e.pr) b.commits += 1
+    else if (!b.prs.includes(e.pr)) b.prs.push(e.pr)
   }
   return { unit, buckets: [...buckets.values()], maxUsd: Math.max(0, ...priced.map(c => c.usd)) }
 }

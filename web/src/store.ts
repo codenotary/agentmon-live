@@ -348,17 +348,18 @@ export async function loadReview(repoId: string): Promise<void> {
   if (state.review.repoId !== repoId) return
   if (!got) return setReview({ isLoading: false, isFailed: true })
   // The cost already shown stays until the new one arrives.
-  const index = { ...got, spend: state.review.indexes[repoId]?.spend }
+  const index = { ...got, spend: state.review.indexes[repoId]?.spend ?? undefined }
   setReview({ index, indexes: { ...state.review.indexes, [repoId]: index }, isLoading: false })
   void loadSpend(repoId)
 }
 
 // The cost comes after the history: the server's first read of the sessions' transcripts takes seconds.
 async function loadSpend(repoId: string): Promise<void> {
-  const spend = (isReviewDemo ? undefined : await getJson<Spend>(`spend/${encodeURIComponent(repoId)}`)) ?? { prs: [], months: {} }
+  const got = isReviewDemo ? { prs: [], months: {} } : await getJson<Spend>(`spend/${encodeURIComponent(repoId)}`)
   const had = state.review.indexes[repoId]
   if (!had) return
-  const index = { ...had, spend }
+  // null: it could not be read, and no earlier answer is here to keep.
+  const index = { ...had, spend: got ?? had.spend ?? null }
   setReview({ indexes: { ...state.review.indexes, [repoId]: index }, ...(state.review.index?.repo.id === repoId ? { index } : {}) })
 }
 

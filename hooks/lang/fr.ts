@@ -170,6 +170,8 @@ export const fr: Strings = {
       reviewCostLoading: 'Lecture du coût des sessions…',
       reviewCostNoGithub: 'Le coût d’une PR demande sa branche depuis GitHub : installez gh et connectez-vous.',
       reviewCostOther: 'Dépensé dans ce projet sur cette période : {usd}, dont {other} hors de toute branche de PR.',
+      reviewCostFailed: 'Le coût n’a pas pu être lu. Choisissez de nouveau le projet pour réessayer.',
+      reviewCostOld: 'Claude Code supprime ses transcriptions après 30 jours, sauf réglage contraire : les coûts d’avant le {day} peuvent être trop bas.',
       reviewCostTable: 'Afficher en tableau',
       reviewCostCol: 'Coût',
       reviewWeekOf: 'Semaine du {day}',

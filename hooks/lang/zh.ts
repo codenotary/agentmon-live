@@ -170,6 +170,8 @@ export const zh: Strings = {
       reviewCostLoading: '正在读取会话费用…',
       reviewCostNoGithub: 'PR 的费用需要来自 GitHub 的分支名:请安装 gh 并登录。',
       reviewCostOther: '此期间在本项目中的花费:{usd},其中 {other} 不在任何 PR 的分支上。',
+      reviewCostFailed: '无法读取费用。请重新选择项目以重试。',
+      reviewCostOld: '除非另行设置,Claude Code 会在 30 天后删除会话记录,因此 {day} 之前的费用可能偏低。',
       reviewCostTable: '以表格显示',
       reviewCostCol: '费用',
       reviewWeekOf: '{day} 起的一周',

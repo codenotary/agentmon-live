@@ -177,6 +177,8 @@ const en = {
       reviewCostLoading: 'Reading what the sessions cost…',
       reviewCostNoGithub: 'The cost of a PR needs its branch from GitHub: install gh and log in.',
       reviewCostOther: 'Spent in this project in this period: {usd}, of it {other} on no PR’s branch.',
+      reviewCostFailed: 'The cost could not be read. Choose the project again to retry.',
+      reviewCostOld: 'Claude Code deletes its transcripts after 30 days unless set otherwise, so costs from before {day} can be too low.',
       reviewCostTable: 'Show as a table',
       reviewCostCol: 'Cost',
       reviewWeekOf: 'Week of {day}',

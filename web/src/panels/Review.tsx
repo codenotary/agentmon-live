@@ -313,7 +313,7 @@ export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; 
               <div className="rv-behind-head"><h2>{p.reviewBehind}</h2><span>{p.reviewSources}</span></div>
               <Tiles s={projectStats} p={p} />
               <small>{p.reviewWorkNote}</small>
-              <CostChart index={index} period={period} p={p} lang={lang} routine={summary.routine} />
+              <CostChart index={index} period={period} p={p} lang={lang} />
             </section>
           ) : null}
 

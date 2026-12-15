@@ -9,8 +9,8 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { makeGithub, makeRepos, parseActivity, parseLog, parsePrs, readIndex, readReview, readWork, repoOf, shapeReview, shapeRows, webOf } from '../../server/review.mjs'
-import { costsOf, readSpend } from '../../server/spend.mjs'
-import { addStats, cardFile, cardOf, chaptersIn, costTicks, timelineOf, inside, isYear, yearsOf, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, repoFor, shortMonth, spanOf, spentIn, statsOf, summaryOf } from '../../web/src/review.ts'
+import { costsOf, foldersOf, readSpend } from '../../server/spend.mjs'
+import { addStats, cardFile, cardOf, chaptersIn, costTicks, timelineOf, inside, isYear, yearsOf, compact, wrapText, changesOf, evidenceOf, inPeriod, linkOf, monthName, monthOfTime, periodsAcross, periodsOf, pricedPrs, repoFor, shortMonth, shownOf, spanOf, spentIn, statsOf, summaryOf, wholeSince } from '../../web/src/review.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const WEB = join(HERE, '../../server/web.mjs')
@@ -146,7 +146,7 @@ test('periods, summaries and chapters follow the months of the changes they cite
     { sha: '5', at: '2026-10-31T23:30:00+01:00', title: 'Add' },
   ]
   assert.deepEqual(periodsOf(entries), ['2026-12', '2026-11', '2026-10'])
-  assert.deepEqual(summaryOf(entries), { prs: 2, commits: 2, releases: ['v0.2.0'], routine: 1, reverts: 1 })
+  assert.deepEqual(summaryOf(entries), { prs: 2, commits: 2, releases: ['v0.2.0'], reverts: 1 })
   assert.deepEqual(changesOf(inPeriod(entries, '2026-11')).map(e => e.sha), ['4'])
   const story = { chapters: [{ title: 'A', body: 'b', evidence: ['5', '4'] }, { title: 'B', body: 'b', evidence: ['2'] }] }
   assert.deepEqual(chaptersIn(story, inPeriod(entries, '2026-10')).map(c => c.title), ['A'])
@@ -187,6 +187,8 @@ test('a project reads the same from its worktrees, and its index follows main', 
   assert.equal(other.id, main.id)
   assert.equal(main.name, dir.split(/[\\/]/).at(-1))
   assert.equal(await repoOf(tmpdir()), undefined)
+  // A worktree says which branch it is on; the main checkout, which changes branches, does not.
+  assert.deepEqual((await foldersOf(dir)).map(f => f.branch), [undefined, undefined, 'side'])
   // From the worktree too, the index reads main, not the worktree's branch.
   const index = await readIndex(other)
   assert.equal(index.ref, 'main')
@@ -418,6 +420,15 @@ test('the timeline puts each PR at its own cost on the day it merged, by day or 
   assert.ok(long.buckets.every(b => new Date(`${b.day}T00:00:00Z`).getUTCDay() === 1))
   assert.equal(long.buckets.reduce((n, b) => n + b.prs.length, 0), 3)
   assert.deepEqual(timelineOf({ ...index, entries: [], spend: undefined }, ''), { unit: 'day', buckets: [], maxUsd: 0 })
+  // An older subject can end in the same number, and a PR can land as several commits: one dot, on the newest, and one number.
+  const twice = { ...index, entries: [{ sha: '9', at: '2026-11-20T10:00:00+01:00', title: 'Count', pr: 7 }, { sha: '8', at: '2026-11-20T09:00:00+01:00', title: 'Count, part one', pr: 7 }, { sha: '7', at: '2026-05-30T10:00:00+02:00', title: 'Old', pr: 7 }] }
+  assert.deepEqual(pricedPrs(twice, '2026-11').filter(c => c.n === 7), [{ n: 7, title: 'Count', usd: 2.5, day: '2026-11-20', state: 'MERGED' }])
+  assert.deepEqual(pricedPrs(twice, '2026-05'), [])
+  assert.deepEqual(timelineOf(twice, '2026-11').buckets[19].prs, [7])
+  // A routine commit stays out, unless it is a PR with a known cost.
+  const bump = { sha: 'b', at: '2026-11-03T10:00:00+01:00', title: 'Bump vite', pr: 7, isRoutine: true }
+  assert.deepEqual(shownOf([bump, { ...bump, pr: 70 }, index.entries[1]], pricedPrs(index, '')), [bump, index.entries[1]])
+  assert.equal(wholeSince(Date.parse('2026-12-15T12:00:00')), '2026-11-15')
   assert.deepEqual(costTicks(3.75), [2, 4])
   assert.deepEqual(costTicks(182), [100, 200])
   assert.deepEqual(costTicks(0.4), [0.2, 0.4])
@@ -467,11 +478,15 @@ test('a PR costs what was spent on its branch in the project, and the rest is co
     row('/w/app', 'main', '2026-11-04', 1), row('/w/app', 'HEAD', '2026-12-01', 4),
     row('/w/app-two', 'fix', '2026-11-04', 100), row('/w', 'fix', '2026-11-04', 100),
   ]
-  assert.deepEqual(costsOf(rows, ['/w/app', 'c:/w/app'], prs, 'main'), {
+  const folders = [{ path: '/w/app' }, { path: 'c:/w/app' }]
+  assert.deepEqual(costsOf(rows, folders, prs, 'main'), {
     prs: [{ n: 1, usd: 12.01, last: '2026-11-05' }, { n: 2, usd: 7, last: '2026-11-12' }, { n: 4, usd: 3, last: '2026-12-01' }],
     months: { '2026-11': { usd: 20.01, other: 1 }, '2026-12': { usd: 7, other: 4 } },
   })
-  assert.deepEqual(costsOf(rows, ['/w/app'], [], 'main').prs, [])
+  assert.deepEqual(costsOf(rows, folders, [], 'main').prs, [])
+  // A session started outside git writes HEAD: its worktree's branch says which PR it was, the main checkout's does not.
+  const heads = [row('/w/app/.claude/worktrees/gone/web', 'HEAD', '2026-11-11', 6), row('/w/app/web', 'HEAD', '2026-11-11', 1)]
+  assert.deepEqual(costsOf(heads, [...folders, { path: '/w/app/.claude/worktrees/gone', branch: 'gone' }], prs, 'main'), { prs: [{ n: 4, usd: 6, last: '2026-11-11' }], months: { '2026-11': { usd: 7, other: 1 } } })
 })
 
 // The server's routes, as the page asks them.

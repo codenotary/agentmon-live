@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { changesOf, costTicks, dayOf, inPeriod, linkOf, pricedPrs, spentIn, timelineOf, type Bucket, type PricedPr, type ReviewIndex } from '../review.ts'
+import { costTicks, dayOf, inPeriod, linkOf, pricedPrs, shownOf, spentIn, timelineOf, wholeSince, type Bucket, type PricedPr, type ReviewIndex } from '../review.ts'
 import { Ext } from './Ext.tsx'
 
 const LEFT = 78
@@ -50,13 +50,18 @@ function namesOf(dots: readonly { c: PricedPr; x: number; y: number }[], width: 
   return placed
 }
 
-// What landed, newest first, and the PRs that cost something and did not merge.
+// What landed, newest first, and the PRs that cost something and did not merge. A PR of several commits has its cost on the newest alone.
 function rowsOf(index: ReviewIndex, period: string) {
-  const priced = new Map(pricedPrs(index, period).map(c => [c.n, c]))
-  const landed = changesOf(inPeriod(index.entries, period)).map(e => ({ key: e.sha, day: dayOf(e), pr: e.pr, sha: e.sha, title: e.title, tag: e.tag, usd: e.pr === undefined ? undefined : priced.get(e.pr)?.usd, state: undefined }))
-  const shown = new Set(landed.map(r => r.pr))
-  const rest = [...priced.values()].filter(c => !shown.has(c.n)).map(c => ({ key: `#${c.n}`, day: c.day, pr: c.n, sha: undefined, title: c.title, tag: undefined, usd: c.usd, state: c.state }))
-  return [...landed, ...rest].sort((a, b) => b.day.localeCompare(a.day))
+  const known = pricedPrs(index, period)
+  const priced = new Map(known.map(c => [c.n, c]))
+  const costOf = (pr: number | undefined) => {
+    const c = pr === undefined ? undefined : priced.get(pr)
+    if (c) priced.delete(c.n)
+    return c?.usd
+  }
+  const landed = shownOf(inPeriod(index.entries, period), known).map(e => ({ key: e.sha, day: dayOf(e), pr: e.pr, sha: e.sha, title: e.title, tag: e.tag, usd: costOf(e.pr), state: undefined }))
+  const rest = [...priced.values()].map(c => ({ key: `#${c.n}`, day: c.day, pr: c.n, sha: undefined, title: c.title, tag: undefined, usd: c.usd, state: c.state }))
+  return { rows: [...landed, ...rest].sort((a, b) => b.day.localeCompare(a.day)), routine: inPeriod(index.entries, period).length - landed.length }
 }
 
 function useWidth() {
@@ -74,12 +79,12 @@ function useWidth() {
   return [ref, width] as const
 }
 
-export function CostChart({ index, period, p, lang, routine }: { index: ReviewIndex; period: string; p: Page; lang: string; routine: number }) {
+export function CostChart({ index, period, p, lang }: { index: ReviewIndex; period: string; p: Page; lang: string }) {
   const t = useMemo(() => timelineOf(index, period), [index, period])
   const [ref, width] = useWidth()
   const [hover, setHover] = useState<number | undefined>(undefined)
   const [isAll, setAll] = useState(false)
-  const rows = useMemo(() => rowsOf(index, period), [index, period])
+  const { rows, routine } = useMemo(() => rowsOf(index, period), [index, period])
   useEffect(() => {
     setHover(undefined)
     setAll(false)
@@ -94,6 +99,7 @@ export function CostChart({ index, period, p, lang, routine }: { index: ReviewIn
   const lane = (k: number) => TOP + PLOT + 10 + LANE * k + LANE / 2
   const dots = t.buckets.flatMap((b, i) => b.priced.map(c => ({ c, x: xOf(i) + slot / 2, y: yOf(c.usd) })))
   const spent = spentIn(index.spend, period)
+  const whole = wholeSince(Date.now())
   const nameOf = (b: Bucket) => (t.unit === 'week' ? fill(p.reviewWeekOf, { day: dayLabel(b.day, lang) }) : dayLabel(b.day, lang, true))
   const stateOf = (s: PricedPr['state'] | undefined) => (s === 'OPEN' ? `${p.reviewOpen} · ` : s === 'CLOSED' ? `${p.reviewClosed} · ` : '')
   const shown = hover === undefined ? undefined : t.buckets[hover]
@@ -113,7 +119,7 @@ export function CostChart({ index, period, p, lang, routine }: { index: ReviewIn
             </g>
           ))}
           <line x1={LEFT} x2={width - RIGHT} y1={TOP + PLOT} y2={TOP + PLOT} className="rv-cost-base" />
-          {dots.length ? null : <text x={LEFT + (width - LEFT - RIGHT) / 2} y={TOP + PLOT / 2} textAnchor="middle" className="rv-cost-none">{!index.spend ? p.reviewCostLoading : index.prs ? p.reviewCostNone : p.reviewCostNoGithub}</text>}
+          {dots.length ? null : <text x={LEFT + (width - LEFT - RIGHT) / 2} y={TOP + PLOT / 2} textAnchor="middle" className="rv-cost-none">{index.spend === undefined ? p.reviewCostLoading : !index.spend ? p.reviewCostFailed : index.prs ? p.reviewCostNone : p.reviewCostNoGithub}</text>}
           {shown && hover !== undefined ? <rect x={xOf(hover)} y={TOP} width={slot} height={PLOT + 10 + LANE * LANES} className="rv-cost-hover" /> : null}
           {t.buckets.map((b, i) => (b.priced[0] ? <line key={b.day} x1={xOf(i) + slot / 2} x2={xOf(i) + slot / 2} y1={TOP + PLOT} y2={yOf(b.priced[0].usd)} className="rv-cost-stem" /> : null))}
           {dots.map(d => <circle key={d.c.n} cx={d.x} cy={d.y} r={5} className={`rv-cost-dot ${d.c.state === 'MERGED' ? '' : 'unmerged'}`} data-pr={d.c.n} />)}
@@ -153,7 +159,8 @@ export function CostChart({ index, period, p, lang, routine }: { index: ReviewIn
           </div>
         ) : null}
       </div>
-      {spent.usd ? <p className="rv-cost-note">{fill(p.reviewCostOther, { usd: usd(spent.usd), other: usd(spent.other) })}</p> : null}
+      {spent.usd ? <p className="rv-cost-note">{index.prs ? fill(p.reviewCostOther, { usd: usd(spent.usd), other: usd(spent.other) }) : fill(p.reviewCost, { usd: spent.usd.toFixed(2) })}</p> : null}
+      {index.spend && t.buckets[0]!.day < whole ? <p className="rv-cost-note">{fill(p.reviewCostOld, { day: dayLabel(whole, lang, true) })}</p> : null}
       {rows.length ? (
         <details className="rv-cost-table">
           <summary>{p.reviewCostTable} ({rows.length})</summary>
