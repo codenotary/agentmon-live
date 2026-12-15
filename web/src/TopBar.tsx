@@ -1,4 +1,7 @@
 import * as Select from '@radix-ui/react-select'
+import { Clapperboard } from 'lucide-react'
+import { replayLabels } from './replayLabels.ts'
+import { canReplay } from './replay.ts'
 import { Fragment, useMemo } from 'react'
 import { Activity, BookOpen, Check, ChevronDown, Command, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
 
@@ -138,7 +141,7 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
   const ThemeIcon = { auto: Monitor, dark: Moon, light: Sun }[st.theme]
   return (
     <header className="z-30 border-b border-line bg-header lg:sticky lg:top-0">
-      <div className="flex flex-wrap items-center gap-x-4 lg:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
+      <div className="flex flex-wrap items-center gap-x-4 xl:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
         <span className="font-display text-[15px] font-extrabold whitespace-nowrap">AgentMon Live</span>
         {live?.build ? <span className="font-mono text-[11px] whitespace-nowrap text-ink-3" data-testid="build">{live.build}</span> : null}
         <span className={`inline-flex min-w-[88px] items-center gap-1.5 text-[11px] font-bold tracking-[.09em] uppercase ${state.cls}`} role="status">
@@ -150,8 +153,13 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         {s && st.sessions.size > 1 ? <SessionPicker s={s} p={p} sessions={st.sessions} /> : s ? <span className="min-w-0 font-mono text-xs text-ink-2 [overflow-wrap:anywhere] lg:truncate">{whereOf(s)}</span> : null}
         {gate ? <span className={`font-mono text-[11px] whitespace-nowrap ${gate.ok ? 'text-good' : 'text-warn'}`} title={gate.text || undefined} data-testid="gate-chip">{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</span> : null}
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
-        <div className="ml-auto flex min-w-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
+          {!isReviewDemo && st.mode === 'live' && live && canReplay(live) && (
+            <button type="button" className="icon-btn whitespace-nowrap" aria-label={replayLabels(live.lang).title} title={replayLabels(live.lang).title} data-testid="replay-toggle" onClick={() => set({ replay: live })}>
+              <Clapperboard size={14} aria-hidden /><span className="max-md:hidden">{replayLabels(live.lang).title}</span>
+            </button>
+          )}
           {isReviewDemo ? null : st.mode === 'live' ? (
             <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
           ) : (

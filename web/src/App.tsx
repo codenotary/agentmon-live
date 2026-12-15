@@ -10,6 +10,7 @@ import { nextRow, SECTION_KEYS, titleFor } from './format.ts'
 import { labelsOf, lastKnown, pageOf, type Labels, type Page } from './labels.ts'
 import { jumpTo, Nav, sectionsOf, type Section } from './Nav.tsx'
 import { Palette } from './Palette.tsx'
+import { Replay } from './panels/Replay.tsx'
 import { Review } from './panels/Review.tsx'
 import { Calls } from './panels/Calls.tsx'
 import { Events } from './panels/Events.tsx'
@@ -172,6 +173,7 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (getState().replay) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         set({ isPaletteOpen: true })
@@ -214,6 +216,7 @@ export function App() {
       </main>
       </div>
       <Palette s={s} p={p} sections={sections} />
+      {st.replay && <Replay s={st.replay} />}
       <CallDetail l={l} s={s} />
       {st.notice ? <div className={`notice ${st.notice.isBad ? 'bad' : ''}`} role="status" data-testid="notice">{st.notice.text}</div> : null}
     </>

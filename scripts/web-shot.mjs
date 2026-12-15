@@ -23,6 +23,17 @@ const shots = [
   ['phone', 'dark', 390],
   ['narrow', 'dark', 620],
   ['palette', 'dark', 1440, page => page.keyboard.press('Control+k')],
+  ['replay', 'dark', 1024, page => page.getByTestId('replay-toggle').click()],
+  ['replay-phone', 'light', 390, async page => {
+    await page.keyboard.press('Control+k')
+    await page.getByRole('option', { name: 'Replay' }).click()
+    const replay = page.getByTestId('replay')
+    await replay.getByRole('button', { name: 'Play', exact: true }).click()
+    await replay.getByRole('button', { name: 'Pause' }).click()
+    await replay.getByRole('button', { name: /Done gate sent it back.*50\/100/ }).click()
+    if (!(await replay.innerText()).includes('tests failed: npm test')) problems.push('replay: missing gate evidence')
+    if (await replay.evaluate(el => el.scrollWidth > el.clientWidth)) problems.push('replay: dialog scrolls sideways')
+  }],
   ['drawer', 'dark', 1440, page => page.click('#calls tbody tr')],
   ['agents', 'dark', 1440, async page => { for (const row of await page.locator('[data-testid=agents] tr[data-line]').all()) await row.click() }],
   ['view-cost', 'dark', 1440, undefined, 'cost'],
