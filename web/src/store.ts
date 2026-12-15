@@ -5,7 +5,7 @@ import { keepEvents, keptEvents } from './events.ts'
 import { DEFAULT_VIEW } from './flow.ts'
 import { parseIds } from './format.ts'
 import { fill } from './kpi.ts'
-import { repoFor, type RepoItem, type ReviewIndex } from './review.ts'
+import { repoFor, type RepoItem, type ReviewIndex, type Spend } from './review.ts'
 import { currentOf, quietIds, sessionOfSlot, SILENT_MS, silentIds, staysAway, withLive, withoutSessions, withSnapshot, type SessionState } from './sessions.ts'
 
 export { currentOf }
@@ -333,7 +333,9 @@ export async function loadRepos(): Promise<void> {
   // shortcut: the first twelve projects, add paging to the overview if people review more at once.
   await Promise.all(got.repos.filter(r => r.id !== repoId).slice(0, 11).map(async r => {
     const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(r.id)}`)
-    if (index) setReview({ indexes: { ...state.review.indexes, [r.id]: index } })
+    if (!index) return
+    setReview({ indexes: { ...state.review.indexes, [r.id]: index } })
+    await loadSpend(r.id)
   }))
 }
 
@@ -341,10 +343,24 @@ export async function loadReview(repoId: string): Promise<void> {
   save(REPO_KEY, repoId)
   const isOther = repoId !== state.review.index?.repo.id
   setReview({ repoId, isLoading: true, isFailed: false, ...(isOther ? { index: state.review.indexes[repoId] ?? null } : {}) })
-  const index = await getJson<ReviewIndex>(`review/${encodeURIComponent(repoId)}`)
+  const got = await getJson<ReviewIndex>(`review/${encodeURIComponent(repoId)}`)
   // A later choice won: this answer is for a project no longer shown.
   if (state.review.repoId !== repoId) return
-  setReview(index ? { index, indexes: { ...state.review.indexes, [repoId]: index }, isLoading: false } : { isLoading: false, isFailed: true })
+  if (!got) return setReview({ isLoading: false, isFailed: true })
+  // The cost already shown stays until the new one arrives.
+  const index = { ...got, spend: state.review.indexes[repoId]?.spend ?? undefined }
+  setReview({ index, indexes: { ...state.review.indexes, [repoId]: index }, isLoading: false })
+  void loadSpend(repoId)
+}
+
+// The cost comes after the history: the server's first read of the sessions' transcripts takes seconds.
+async function loadSpend(repoId: string): Promise<void> {
+  const got = isReviewDemo ? { prs: [], months: {} } : await getJson<Spend>(`spend/${encodeURIComponent(repoId)}`)
+  const had = state.review.indexes[repoId]
+  if (!had) return
+  // null: it could not be read, and no earlier answer is here to keep.
+  const index = { ...had, spend: got ?? had.spend ?? null }
+  setReview({ indexes: { ...state.review.indexes, [repoId]: index }, ...(state.review.index?.repo.id === repoId ? { index } : {}) })
 }
 
 export const setPeriod = (period: string) => setReview({ period })

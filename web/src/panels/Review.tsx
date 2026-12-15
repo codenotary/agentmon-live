@@ -1,15 +1,14 @@
-import { ExternalLink, ImageDown, Printer, Star, X } from 'lucide-react'
+import { ImageDown, Printer, Star, X } from 'lucide-react'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
-import { addStats, cardFile, cardOf, changesOf, isYear, yearsOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
+import { addStats, cardFile, cardOf, isYear, yearsOf, chaptersIn, dayOf, evidenceOf, inPeriod, linkOf, monthName, monthOf, periodsAcross, shortMonth, spanOf, statsOf, summaryOf, type Chapter, type ReviewEntry, type ReviewIndex, type Stats } from '../review.ts'
 import { saveCard } from '../shareCard.ts'
 import { CostChart } from './CostChart.tsx'
+import { Ext } from './Ext.tsx'
 import { loadReview, setPeriod, useStore } from '../store.ts'
 
-// shortcut: a long period lists its first 60 changes until asked for all; page the list if a project merges far more.
-const FIRST_CHANGES = 60
 // Each project card and hero gets its own colours, in turn.
 const LOOKS = [
   { icon: '⌁', swatch: '#d6ff82', glow: '#6940de', pop: '#d7ff73' },
@@ -31,10 +30,6 @@ const markAsked = () => {
   try {
     localStorage.setItem(STAR_KEY, '1')
   } catch {}
-}
-
-function Ext({ href, children }: { href: string | undefined; children: ReactNode }) {
-  return href ? <a className="rv-link" href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink size={10} aria-hidden /></a> : <span>{children}</span>
 }
 
 // A translated sentence with a link where its `{…}` stood: the link stays a React element, never HTML.
@@ -156,9 +151,9 @@ function Tiles({ s, p }: { s: Stats; p: Page }) {
           <>
             <strong>{num(s.work.sessions)}</strong>
             <p>{fill(p.reviewSessionsLine, { turns: num(s.work.turns), errors: num(s.work.errors) })}</p>
-            {s.work.usd ? <p>{fill(p.reviewCost, { usd: s.work.usd.toFixed(2) })}</p> : null}
           </>
         ) : <><strong>—</strong><p>{p.reviewNoWork}</p></>}
+        {s.spent ? <p>{fill(p.reviewCost, { usd: s.spent.toFixed(2) })}</p> : null}
       </article>
     </div>
   )
@@ -213,14 +208,11 @@ const Art = () => (
 export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; canAskStar?: boolean }) {
   const { review } = useStore()
   const { repos, index, period, isLoading, isFailed } = review
-  const [isAll, setAll] = useState(false)
   // Oldest first, as the story runs: 01 · Oct, 02 · Nov.
   const all = useMemo(() => Object.values(review.indexes), [review.indexes])
   const periods = useMemo(() => periodsAcross(all).reverse(), [all])
   const entries = useMemo(() => inPeriod(index?.entries ?? [], period), [index, period])
   const summary = summaryOf(entries)
-  const changes = changesOf(entries)
-  const shown = isAll ? changes : changes.slice(0, FIRST_CHANGES)
   const chapters = chaptersIn(index?.story, entries)
   const look = LOOKS[Math.max(0, repos?.findIndex(r => r.id === review.repoId) ?? 0) % LOOKS.length]!
   const stats = fill(p.reviewStats, { prs: summary.prs, commits: summary.commits, releases: summary.releases.length })
@@ -302,14 +294,14 @@ export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; 
             {summaryText ? <p>{summaryText}</p> : null}
             <p className="rv-stats" data-testid="review-stats">{stats}</p>
             <div className="rv-trail no-print" role="group" aria-label={p.reviewChooseChapter}>
-              <button type="button" aria-pressed={period === ''} onClick={() => { setAll(false); setPeriod('') }}>{p.reviewFullStory}</button>
+              <button type="button" aria-pressed={period === ''} onClick={() => setPeriod('')}>{p.reviewFullStory}</button>
               {years.map(y => (
-                <button key={y} type="button" className="rv-wrapped" aria-pressed={period === y} data-testid="review-wrapped" onClick={() => { setAll(false); setPeriod(y) }}>
+                <button key={y} type="button" className="rv-wrapped" aria-pressed={period === y} data-testid="review-wrapped" onClick={() => setPeriod(y)}>
                   {fill(p.reviewWrapped, { year: y })}
                 </button>
               ))}
               {periods.map((m, i) => (
-                <button key={m} type="button" aria-pressed={m === period} onClick={() => { setAll(false); setPeriod(m) }}>
+                <button key={m} type="button" aria-pressed={m === period} onClick={() => setPeriod(m)}>
                   {`${String(i + 1).padStart(2, '0')} · ${shortMonth(m, lang)}`}
                 </button>
               ))}
@@ -320,8 +312,8 @@ export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; 
             <section className="rv-behind" aria-label={p.reviewBehind}>
               <div className="rv-behind-head"><h2>{p.reviewBehind}</h2><span>{p.reviewSources}</span></div>
               <Tiles s={projectStats} p={p} />
-              <CostChart index={index} period={period} p={p} lang={lang} />
               <small>{p.reviewWorkNote}</small>
+              <CostChart index={index} period={period} p={p} lang={lang} />
             </section>
           ) : null}
 
@@ -345,13 +337,6 @@ export function Review({ p, lang, canAskStar = true }: { p: Page; lang: string; 
             {fill(p.reviewSource, { ref: index.ref, sha: index.sha.slice(0, 7) })}
             {index.isCut ? ` ${fill(p.reviewCut, { n: index.entries.length })}` : ''}
           </div>
-
-          <details className="rv-all" aria-label={p.reviewChanges}>
-            <summary>{fill(p.reviewAllChanges, { n: changes.length })}</summary>
-            {changes.length === 0 ? <p className="rv-hint">{p.reviewNoChanges}</p> : shown.map(e => <Evidence key={e.sha} e={e} index={index} p={p} />)}
-            {shown.length < changes.length ? <button type="button" className="chip no-print mt-2" onClick={() => setAll(true)}>{fill(p.reviewMore, { n: changes.length })}</button> : null}
-            {summary.routine ? <p className="mt-3 text-xs text-ink-3">{fill(p.reviewRoutine, { n: summary.routine })}</p> : null}
-          </details>
 
           {index.notes?.length ? (
             <details className="panel no-print mt-4 px-5 py-3 text-xs text-warn" data-testid="review-notes">
