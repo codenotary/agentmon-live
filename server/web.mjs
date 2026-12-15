@@ -12,6 +12,7 @@ import { MAX_SNAPSHOT as MAX_BODY, readSpool } from './spool.mjs'
 import { otlpTarget, postOtlp, toOtlp } from './otlp.mjs'
 import { readViews, SHIPPED } from './views.mjs'
 import { makeGithub, makeRepos, readIndex, readReview, readWork, reviewsDir, workDir } from './review.mjs'
+import { costsOf, foldersOf, readSpend } from './spend.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const NAME = 'agentmon-live'
@@ -50,7 +51,7 @@ const HEADERS = {
 
 // Which server is newer: file times, because a rebuild keeps the version and a total order stops two sessions replacing each other in turn.
 function stampOfFiles() {
-  return Math.max(...['app.html', 'web.mjs', 'kiro.mjs', 'codex.mjs', 'spool.mjs', 'otlp.mjs', 'views.mjs', 'review.mjs'].map(f => statSync(join(HERE, f)).mtimeMs))
+  return Math.max(...['app.html', 'web.mjs', 'kiro.mjs', 'codex.mjs', 'spool.mjs', 'otlp.mjs', 'views.mjs', 'review.mjs', 'spend.mjs', 'price.mjs'].map(f => statSync(join(HERE, f)).mtimeMs))
 }
 
 // One secret per account, in a file only that account reads: another account's process on this machine can reach the port, not the sessions.
@@ -239,6 +240,10 @@ function serve(port, fixture, isOpen) {
   const repos = makeRepos()
   const github = makeGithub()
   const indexes = new Map()
+  // The first read of the transcripts takes seconds, so the page asks for the cost apart, and every project waits for the same read.
+  const transcripts = new Map()
+  let reading
+  const spendRows = () => (reading ??= readSpend(undefined, transcripts).finally(() => (reading = undefined)))
   const cwdOf = json => {
     try {
       return JSON.parse(json)?.session?.cwd
@@ -252,10 +257,14 @@ function serve(port, fixture, isOpen) {
     const work = readWork(workDir())
     const list = await knownRepos(work)
     if (path === '/reviews') return reply(res, 200, 'application/json', JSON.stringify({ repos: list.map(({ id, name, sessions: ids }) => ({ id, name, sessions: ids })) }))
-    const repo = list.find(r => r.id === path.slice('/review/'.length))
+    const repo = list.find(r => r.id === path.slice(path.lastIndexOf('/') + 1))
     if (!repo) return reply(res, 404, 'text/plain', 'not found')
     const index = await readIndex(repo, indexes)
     if (!index) return reply(res, 404, 'text/plain', 'no history')
+    if (path.startsWith('/spend/')) {
+      const [folders, all, rows] = await Promise.all([foldersOf(repo.root), github(index, repo.root), spendRows()])
+      return reply(res, 200, 'application/json', JSON.stringify(costsOf(rows, folders, all ?? [], index.ref)))
+    }
     // Sessions of every folder of this project, its worktrees included.
     const rows = []
     for (const w of work) if ((await repos.find(w.cwd))?.id === repo.id) rows.push(...w.rows)
@@ -309,7 +318,7 @@ function serve(port, fixture, isOpen) {
         return undefined
       }
       // Read from this machine's git for a tab of this account: never through Kiro Crew's gateway, never on the stream.
-      if (path === '/reviews' || /^\/review\/[0-9a-f]{16}$/.test(path)) {
+      if (path === '/reviews' || /^\/(review|spend)\/[0-9a-f]{16}$/.test(path)) {
         if (req.isProxied || !isReader(req, query)) return forbid(res)
         return void answerReview(res, path).catch(() => reply(res, 500, 'text/plain', 'failed'))
       }

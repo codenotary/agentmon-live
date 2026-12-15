@@ -9,8 +9,10 @@ export type Activity = { commits: number; added: number; removed: number }
 // One AgentMon session of the project, as the mod recorded it: counts only.
 export type WorkRow = { at: number; turns: number; editTurns: number; verified: number; passed: number; blocks: number; calls: number; errors: number; usd?: number }
 // A PR as GitHub lists it.
-export type Pr = { n: number; state: 'OPEN' | 'MERGED' | 'CLOSED'; created: string; merged?: string; closed?: string; decision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' }
-export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[]; activity?: Record<string, Activity>; work?: WorkRow[]; prs?: Pr[] }
+export type Pr = { n: number; title?: string; state: 'OPEN' | 'MERGED' | 'CLOSED'; created: string; merged?: string; closed?: string; decision?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' }
+// What the requests sent on each PR's branch cost, with the day of the last one, and by month all the project's spending and the part on no PR's branch.
+export type Spend = { prs: { n: number; usd: number; last: string }[]; months: Record<string, { usd: number; other: number }> }
+export type ReviewIndex = { repo: { id: string; name: string; url?: string }; ref: string; sha: string; entries: ReviewEntry[]; isCut: boolean; story?: Story; notes?: ReviewNote[]; activity?: Record<string, Activity>; work?: WorkRow[]; prs?: Pr[]; spend?: Spend }
 export type RepoItem = { id: string; name: string; sessions: string[] }
 
 // shortcut: the last twelve months with commits as chips, add a date range when someone reviews further back.
@@ -137,8 +139,17 @@ export type Stats = {
   removed?: number
   // From GitHub, when `gh` answered: PRs opened, merged and closed unmerged in the period, those still open, and the review decisions of those merged.
   gh?: { created: number; merged: number; closed: number; open: number; approved: number; changes: number }
-  // From the sessions AgentMon recorded: done-gate passes and send-backs, prompts that edited and of those the verified ones, cost.
-  work?: { sessions: number; turns: number; passed: number; blocks: number; editTurns: number; verified: number; errors: number; usd: number }
+  // From the sessions AgentMon recorded: done-gate passes and send-backs, prompts that edited and of those the verified ones.
+  work?: { sessions: number; turns: number; passed: number; blocks: number; editTurns: number; verified: number; errors: number }
+  // What every session spent in the project, from the transcripts, once the server has read them.
+  spent?: number
+}
+
+// The project's spending in a period, and the part on no PR's branch.
+export function spentIn(spend: Spend | undefined, period: string): { usd: number; other: number } {
+  const months = Object.entries(spend?.months ?? {}).filter(([m]) => within(period, m)).map(([, v]) => v)
+  const sum = (k: 'usd' | 'other') => Math.round(months.reduce((n, v) => n + v[k], 0) * 100) / 100
+  return { usd: sum('usd'), other: sum('other') }
 }
 
 // What one project's period came to, from each source that has it; a source with no data stays out.
@@ -167,8 +178,10 @@ export function statsOf(index: ReviewIndex, period: string): Stats {
   const rows = (index.work ?? []).filter(r => within(period, monthOfTime(r.at)))
   if (rows.length) {
     const sum = (k: keyof WorkRow) => rows.reduce((n, r) => n + (r[k] ?? 0), 0)
-    stats.work = { sessions: rows.length, turns: sum('turns'), passed: sum('passed'), blocks: sum('blocks'), editTurns: sum('editTurns'), verified: sum('verified'), errors: sum('errors'), usd: Math.round(sum('usd') * 100) / 100 }
+    stats.work = { sessions: rows.length, turns: sum('turns'), passed: sum('passed'), blocks: sum('blocks'), editTurns: sum('editTurns'), verified: sum('verified'), errors: sum('errors') }
   }
+  const spent = spentIn(index.spend, period).usd
+  if (spent) stats.spent = spent
   return stats
 }
 
@@ -179,12 +192,14 @@ export function addStats(list: readonly Stats[]): Stats {
   return list.reduce<Stats>((t, s) => {
     // GitHub's numbers only when every project has them; otherwise the merged PRs come from git for all, so none drops out.
     const gh = t.projects === 0 ? s.gh : t.gh && s.gh ? Object.fromEntries(Object.entries(t.gh).map(([k, v]) => [k, v + s.gh![k as keyof NonNullable<Stats['gh']>]])) as Stats['gh'] : undefined
-    const work = t.work && s.work ? Object.fromEntries(Object.entries(t.work).map(([k, v]) => [k, Math.round((v + s.work![k as keyof NonNullable<Stats['work']>]) * 100) / 100])) as Stats['work'] : (t.work ?? s.work)
+    const work = t.work && s.work ? Object.fromEntries(Object.entries(t.work).map(([k, v]) => [k, v + s.work![k as keyof NonNullable<Stats['work']>]])) as Stats['work'] : (t.work ?? s.work)
     const out: Stats = { projects: t.projects + s.projects, merged: t.merged + s.merged, releases: [...t.releases, ...s.releases], reverts: t.reverts + s.reverts }
     const commits = plus(t.commits, s.commits)
     if (commits !== undefined) Object.assign(out, { commits, added: plus(t.added, s.added), removed: plus(t.removed, s.removed) })
     if (gh) out.gh = gh
     if (work) out.work = work
+    const spent = plus(t.spent, s.spent)
+    if (spent !== undefined) out.spent = Math.round(spent * 100) / 100
     return out
   }, { projects: 0, merged: 0, releases: [], reverts: 0 })
 }
@@ -268,11 +283,25 @@ export function cardFile(project: string, period: string): string {
   return `${name}-review${period ? `-${period}` : ''}.png`
 }
 
-// The cost chart: the period cut into days (a month, or up to nine weeks of history) or weeks (from Monday), each with
-// the cost of the sessions AgentMon recorded that started in it, and what landed on the branch: PRs merged, other
-// commits, releases. A session's whole cost counts on the day it started.
-export type Bucket = { day: string; usd: number; sessions: number; commits: number; prs: number[]; releases: string[] }
-export type Timeline = { unit: 'day' | 'week'; buckets: Bucket[]; hasCost: boolean; maxUsd: number }
+// A PR with a known cost, on the day it merged or closed; an open one on the day of its last request.
+export type PricedPr = { n: number; title: string; usd: number; day: string; state: Pr['state'] }
+
+export function pricedPrs(index: ReviewIndex, period: string): PricedPr[] {
+  const landed = new Map(index.entries.filter(e => e.pr !== undefined).map(e => [e.pr, e]))
+  const listed = new Map((index.prs ?? []).map(p => [p.n, p]))
+  return (index.spend?.prs ?? []).flatMap(({ n, usd, last }) => {
+    const [pr, e] = [listed.get(n), landed.get(n)]
+    if (!pr) return []
+    const end = pr.merged ?? pr.closed
+    const day = e ? dayOf(e) : end ? dayOfTime(Date.parse(end)) : last
+    return inside(period, day.slice(0, 7)) ? [{ n, title: e?.title ?? pr.title ?? '', usd, day, state: pr.state }] : []
+  })
+}
+
+// The timeline: the period cut into days (a month, or up to nine weeks of history) or weeks (from Monday), each with the
+// PRs whose cost is known, the dearest first, and what landed on the branch: PRs merged, other commits, releases.
+export type Bucket = { day: string; priced: PricedPr[]; commits: number; prs: number[]; releases: string[] }
+export type Timeline = { unit: 'day' | 'week'; buckets: Bucket[]; maxUsd: number }
 
 const MAX_DAYS = 62
 const dayOfTime = (at: number): string => {
@@ -287,8 +316,8 @@ const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d)
 
 export function timelineOf(index: ReviewIndex, period: string): Timeline {
   const entries = inPeriod(index.entries, period).filter(e => isDay(dayOf(e)))
-  const rows = (index.work ?? []).filter(r => inside(period, monthOfTime(r.at)))
-  const days = [...entries.map(dayOf), ...rows.map(r => dayOfTime(r.at))].sort()
+  const priced = pricedPrs(index, period)
+  const days = [...entries.map(dayOf), ...priced.map(c => c.day)].sort()
   let from = days[0]
   let to = days.at(-1)
   // A month spans the whole month, so its days line up whatever landed when.
@@ -296,17 +325,12 @@ export function timelineOf(index: ReviewIndex, period: string): Timeline {
     from = `${period}-01`
     to = addDays(`${monthAfter(period)}-01`, -1)
   }
-  if (!from || !to) return { unit: 'day', buckets: [], hasCost: false, maxUsd: 0 }
+  if (!from || !to) return { unit: 'day', buckets: [], maxUsd: 0 }
   const unit = daysBetween(from, to) + 1 > MAX_DAYS ? 'week' : 'day'
   const keyOf = (day: string) => (unit === 'week' ? mondayOf(day) : day)
   const buckets = new Map<string, Bucket>()
-  for (let d = keyOf(from); d <= to; d = addDays(d, unit === 'week' ? 7 : 1)) buckets.set(d, { day: d, usd: 0, sessions: 0, commits: 0, prs: [], releases: [] })
-  for (const r of rows) {
-    const b = buckets.get(keyOf(dayOfTime(r.at)))
-    if (!b) continue
-    b.usd += r.usd ?? 0
-    b.sessions += 1
-  }
+  for (let d = keyOf(from); d <= to; d = addDays(d, unit === 'week' ? 7 : 1)) buckets.set(d, { day: d, priced: [], commits: 0, prs: [], releases: [] })
+  for (const c of [...priced].sort((a, b) => b.usd - a.usd)) buckets.get(keyOf(c.day))?.priced.push(c)
   // Releases from every commit, as version bumps carry most tags; PRs and commits from the work alone.
   for (const e of entries) {
     const b = buckets.get(keyOf(dayOf(e)))
@@ -318,9 +342,7 @@ export function timelineOf(index: ReviewIndex, period: string): Timeline {
     if (e.pr) b.prs.push(e.pr)
     else b.commits += 1
   }
-  const list = [...buckets.values()].map(b => ({ ...b, usd: Math.round(b.usd * 100) / 100 }))
-  const maxUsd = Math.max(0, ...list.map(b => b.usd))
-  return { unit, buckets: list, hasCost: maxUsd > 0, maxUsd }
+  return { unit, buckets: [...buckets.values()], maxUsd: Math.max(0, ...priced.map(c => c.usd)) }
 }
 
 const monthAfter = (month: string): string => {

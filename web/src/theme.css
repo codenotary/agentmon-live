@@ -350,17 +350,22 @@ html.theme-fade, html.theme-fade * { transition: background-color .15s, color .1
 .rv-cost-axis { fill: var(--ink-3); font: 11px var(--font-sans); }
 .rv-cost-none { fill: var(--ink-3); font: 13px var(--font-sans); }
 .rv-cost-hover { fill: var(--surface-2); }
-.rv-cost-bar { fill: var(--cc-cost); }
+.rv-cost-stem { stroke: var(--cc-cost); stroke-width: 2; opacity: .45; }
+.rv-cost-dot { fill: var(--cc-cost); stroke: var(--surface); stroke-width: 2; }
+.rv-cost-dot.unmerged { fill: var(--surface); stroke: var(--cc-cost); }
+.rv-cost-name { fill: var(--ink-2); font: 11px var(--font-sans); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.rv-cost-note { margin: 6px 0 2px; color: var(--ink-3); font-size: 12px; }
+.rv-cost-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-cost-pr { fill: var(--cc-pr); stroke: var(--surface); stroke-width: 2; }
 .rv-cost-release { fill: var(--cc-release); stroke: var(--surface); stroke-width: 2; }
 .rv-cost-commit { stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; }
-.rv-cost-tip { position: absolute; top: 4px; transform: translateX(-50%); display: grid; gap: 2px; min-width: 180px; max-width: 220px; padding: 8px 10px; border: 1px solid var(--line-input); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgb(0 0 0 / .14); color: var(--ink-2); font-size: 12px; pointer-events: none; }
+.rv-cost-tip { position: absolute; top: 4px; transform: translateX(-50%); display: grid; gap: 2px; min-width: 180px; max-width: 300px; padding: 8px 10px; border: 1px solid var(--line-input); border-radius: 8px; background: var(--surface); box-shadow: 0 6px 18px rgb(0 0 0 / .14); color: var(--ink-2); font-size: 12px; pointer-events: none; }
 .rv-cost-tip b { color: var(--heading); }
 .rv-cost-table summary { margin: 6px 0 2px; color: var(--ink-2); font-size: 12px; cursor: pointer; }
 .rv-cost-table table { width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 12px; }
 .rv-cost-table th, .rv-cost-table td { padding: 4px 8px; border-bottom: 1px solid var(--line-soft); text-align: left; color: var(--ink-2); font-weight: 400; }
 .rv-cost-table thead th { color: var(--heading); font-weight: 600; }
-.rv-cost-table td:nth-child(2) { font-variant-numeric: tabular-nums; }
+.rv-cost-table td:not(:nth-child(2)) { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rv-ghost { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 1px solid var(--line-strong, var(--line)); border-radius: 8px; background: var(--surface); color: var(--heading); font-weight: 650; font-size: 14px; white-space: nowrap; cursor: pointer; }
 .rv-ghost:hover { border-color: var(--signal); }
 .rv-ghost:focus-visible { outline: 2px solid var(--signal-bright); outline-offset: 2px; }
@@ -416,9 +421,8 @@ html.theme-fade, html.theme-fade * { transition: background-color .15s, color .1
 .rv-chapter::before { content: ""; position: absolute; top: 4px; left: -7px; width: 12px; height: 12px; border-radius: 50%; background: #df6e26; box-shadow: 0 0 0 5px var(--signal-soft); }
 .rv-chapter h2 { margin: 0 0 10px; font: 700 23px/1.24 var(--font-display); color: var(--heading); }
 .rv-chapter > p { max-width: 67ch; margin: 0; font-size: 16px; line-height: 1.7; color: var(--ink-2); }
-.rv-chapter details, .rv-all { margin-top: 12px; padding: 10px; border-radius: 9px; background: var(--surface-1); }
-.rv-chapter summary, .rv-all summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); }
-.rv-all { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); }
+.rv-chapter details { margin-top: 12px; padding: 10px; border-radius: 9px; background: var(--surface-1); }
+.rv-chapter summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .rv-story { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 12px; text-align: left; border-top: 1px solid var(--line); color: var(--ink); cursor: pointer; }
 .rv-story:hover { background: var(--surface); }
 .rv-story time { font: 12px var(--font-mono); color: var(--ink-3); }

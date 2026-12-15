@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addPrompt, benchOf, benchReport, emptyBench, KEEP_BENCH, MIN_BENCH, priceUsd, upsertRow } from '../hooks/bench'
+import { costUsd } from '../hooks/price'
 import { newRecord, parseTranscript, shapeLearned, upsert } from '../hooks/learn'
 import type { BenchRow } from '../types'
 import { storeCalls, viewOf } from './fixtures/store'
@@ -181,4 +182,7 @@ test('benchOf prices each message once, from its model and usage', () => {
   expect(priceUsd('claude-opus-5-5', { cache_creation_input_tokens: 1_000_000, cache_creation: { ephemeral_1h_input_tokens: 400_000 } })).toBe(6.2)
   expect(priceUsd('claude-fable-5-2', { cache_read_input_tokens: 1_000_000 })).toBe(0.2)
   expect(priceUsd('claude-sonnet-5-5', { cache_read_input_tokens: 1_000_000 })).toBe(0.1)
+  // An advisor call inside a request is priced on the advisor's model; the request's totals leave it out.
+  expect(costUsd('claude-opus-5-5', { output_tokens: 1_000_000, iterations: [{ output_tokens: 1_000_000 }, { model: 'claude-fable-5-2', output_tokens: 1_000_000 }] })).toBe(60)
+  expect(costUsd('gpt-5', { output_tokens: 1 })).toBeUndefined()
 })
