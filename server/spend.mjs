@@ -64,7 +64,7 @@ async function readTranscript(file) {
 // shortcut: a forked session's copied messages count twice (under 1% here), keep the message ids per file if forks become common.
 export async function readSpend(dir = transcriptsDir(), cache = new Map()) {
   const names = await readdir(dir, { recursive: true }).catch(() => [])
-  const files = names.filter(n => n.endsWith('.jsonl')).map(n => join(dir, n))
+  const files = new Set(names.filter(n => n.endsWith('.jsonl')).map(n => join(dir, n)))
   const out = []
   for (const file of files) {
     const s = await stat(file).catch(() => undefined)
@@ -73,7 +73,7 @@ export async function readSpend(dir = transcriptsDir(), cache = new Map()) {
     if (had?.size !== s.size || had.mtime !== s.mtimeMs) cache.set(file, { size: s.size, mtime: s.mtimeMs, rows: await readTranscript(file).catch(() => []) })
     out.push(...cache.get(file).rows)
   }
-  for (const file of cache.keys()) if (!files.includes(file)) cache.delete(file)
+  for (const file of cache.keys()) if (!files.has(file)) cache.delete(file)
   return out
 }
 

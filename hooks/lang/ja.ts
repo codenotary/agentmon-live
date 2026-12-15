@@ -169,7 +169,7 @@ export const ja: Strings = {
       reviewCostNone: 'この期間にコストがわかる PR はありません。',
       reviewCostLoading: 'セッションのコストを読み込んでいます…',
       reviewCostNoGithub: 'PR のコストには GitHub のブランチ名が必要です。gh をインストールしてログインしてください。',
-      reviewCostOther: 'この期間にこのプロジェクトで使った金額: {usd}。うち {other} はどの PR のブランチにも属しません。',
+      reviewCostOther: 'この期間にこのプロジェクトで使った金額: {usd}。うち {other} はどの PR のブランチにも属しません。点は、ほかの期間の分も含めた PR 全体のコストです。',
       reviewCostFailed: 'コストを読み取れませんでした。もう一度プロジェクトを選ぶと再試行します。',
       reviewCostOld: 'Claude Code は設定を変えない限り 30 日後にトランスクリプトを削除するため、{day} より前のコストは実際より低い場合があります。',
       reviewCostTable: '表で表示',

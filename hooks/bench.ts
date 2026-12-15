@@ -8,8 +8,6 @@ import { LEARN } from './learn-strings'
 import { priceUsd } from './price'
 import { cfg } from './state'
 
-export { priceUsd }
-
 // Rows kept per project for `/agentmon bench`: months of sessions, a few dozen KB.
 export const KEEP_BENCH = 300
 // Durations kept per session, enough for a median.

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { addPrompt, benchOf, benchReport, emptyBench, KEEP_BENCH, MIN_BENCH, priceUsd, upsertRow } from '../hooks/bench'
-import { costUsd } from '../hooks/price'
+import { addPrompt, benchOf, benchReport, emptyBench, KEEP_BENCH, MIN_BENCH, upsertRow } from '../hooks/bench'
+import { costUsd, priceUsd } from '../hooks/price'
 import { newRecord, parseTranscript, shapeLearned, upsert } from '../hooks/learn'
 import type { BenchRow } from '../types'
 import { storeCalls, viewOf } from './fixtures/store'

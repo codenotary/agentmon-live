@@ -169,7 +169,7 @@ export function CostChart({ index, period, p, lang }: { index: ReviewIndex; peri
             <tbody>
               {(isAll ? rows : rows.slice(0, FIRST_ROWS)).map(r => (
                 <tr key={r.key}>
-                  <td>{r.day}</td>
+                  <td>{dayLabel(r.day, lang, true)}</td>
                   <td><Ext href={r.pr !== undefined ? linkOf(index.repo.url, 'pull', r.pr) : linkOf(index.repo.url, 'commit', r.sha ?? '')}>{r.pr !== undefined ? `#${r.pr}` : r.sha?.slice(0, 7)}</Ext> {stateOf(r.state)}{r.pr === undefined ? r.title : titleOf(r.title)}</td>
                   <td>{r.usd === undefined ? '—' : usd(r.usd)}</td>
                   <td>{r.tag ?? '—'}</td>

@@ -270,7 +270,7 @@ export const PAGE_EN = {
   "reviewCostNone": "No PR with a known cost in this period.",
   "reviewCostLoading": "Reading what the sessions cost…",
   "reviewCostNoGithub": "The cost of a PR needs its branch from GitHub: install gh and log in.",
-  "reviewCostOther": "Spent in this project in this period: {usd}, of it {other} on no PR’s branch.",
+  "reviewCostOther": "Spent in this project in this period: {usd}, of it {other} on no PR’s branch. A dot holds a PR’s whole cost, other periods included.",
   "reviewCostFailed": "The cost could not be read. Choose the project again to retry.",
   "reviewCostOld": "Claude Code deletes its transcripts after 30 days unless set otherwise, so costs from before {day} can be too low.",
   "reviewCostTable": "Show as a table",

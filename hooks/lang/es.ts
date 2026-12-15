@@ -169,7 +169,7 @@ export const es: Strings = {
       reviewCostNone: 'Ninguna PR con coste conocido en este periodo.',
       reviewCostLoading: 'Leyendo el coste de las sesiones…',
       reviewCostNoGithub: 'El coste de una PR necesita su rama de GitHub: instala gh e inicia sesión.',
-      reviewCostOther: 'Gastado en este proyecto en este periodo: {usd}, de ello {other} fuera de la rama de una PR.',
+      reviewCostOther: 'Gastado en este proyecto en este periodo: {usd}, de ello {other} fuera de la rama de una PR. Un punto lleva el coste completo de una PR, incluidos otros periodos.',
       reviewCostFailed: 'No se pudo leer el coste. Elige de nuevo el proyecto para reintentarlo.',
       reviewCostOld: 'Claude Code borra sus transcripciones a los 30 días, salvo que se configure otra cosa; los costes anteriores al {day} pueden quedarse cortos.',
       reviewCostTable: 'Ver como tabla',
