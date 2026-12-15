@@ -5,7 +5,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { WebSnapshot } from '../../../types/index'
 import { agentNames, callTime, dur, time, whoOf } from '../format.ts'
 import { labelsOf } from '../labels.ts'
-import { clockMap, frameAt, replayOf, type Moment, type ReplayData } from '../replay.ts'
+import { canReplay, clockMap, frameAt, isRetry, replayOf, type Moment, type ReplayData } from '../replay.ts'
 import { replayLabels } from '../replayLabels.ts'
 import { set } from '../store.ts'
 import { xOf } from '../waterfall.ts'
@@ -13,21 +13,30 @@ import './replay.css'
 
 // Keep the original snapshot reference while the live store receives replacements.
 export const Replay = memo(function Replay({ s }: { s: WebSnapshot }) {
-  const data = useMemo(() => replayOf(s), [s])
-  return data ? <Player data={data} s={s} /> : null
+  const turns = useMemo(() => s.turns.map((_, i) => i).filter(i => canReplay(s, i)).reverse(), [s])
+  const [turn, choose] = useState(turns[0]!)
+  const data = useMemo(() => replayOf(s, turn), [s, turn])
+  return data ? <Player key={turn} data={data} s={s} turn={turn} turns={turns} choose={choose} /> : null
 })
 
-function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
-  const { from, to, events, anchors, bars } = data
+function Player({ s, data, turn, turns, choose }: { s: WebSnapshot; data: ReplayData; turn: number; turns: number[]; choose: (index: number) => void }) {
+  const { from, to, events, source, clock, duration, bars } = data
   const l = labelsOf(s)
   const p = l.page
   const t = replayLabels(s.lang)
-  const [at, setAt] = useState(to)
+  const [position, setPosition] = useState(duration)
   const [selected, select] = useState<number>()
   const [playing, play] = useState(false)
   const [short, highlights] = useState(true)
   const [speed, rate] = useState(1)
-  const clock = useMemo(() => anchors.map((a, i) => short ? Math.min(30000, to - from) * i / (anchors.length - 1) : a - from), [anchors, short, from, to])
+  const limit = short ? duration : to - from
+  const at = short ? clockMap(position, clock, source) : from + position
+  const number = (i: number) => s.turnCount - s.turns.length + i + 1
+  function changeMode(next: boolean) {
+    if (next === short) return
+    setPosition(next ? clockMap(at, source, clock) : at - from)
+    highlights(next)
+  }
   const lanes = useMemo(() => {
     const names = agentNames(s.agents)
     const rows = new Map<string, { name: string; items: typeof bars }>()
@@ -48,22 +57,22 @@ function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
       const now = performance.now()
       const elapsed = (now - last) * speed
       last = now
-      setAt(prev => clockMap(clockMap(prev, anchors, clock) + elapsed, clock, anchors))
+      setPosition(prev => Math.min(limit, prev + elapsed))
     }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 250 : 50)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', pause)
     }
-  }, [playing, anchors, clock, speed])
-  useEffect(() => { if (at >= to) play(false) }, [at, to])
+  }, [playing, limit, speed])
+  useEffect(() => { if (position >= limit) play(false) }, [position, limit])
 
   function seek(next: number, index?: number) {
     play(false)
     select(index)
-    setAt(next)
+    setPosition(short ? clockMap(next, source, clock) : next - from)
   }
   function toggle() {
-    if (at === to) setAt(from)
+    if (at === to) setPosition(0)
     select(undefined)
     play(!playing)
   }
@@ -77,8 +86,18 @@ function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
     if (e.kind === 'gate') return e.gate.ok ? p.gatePassed : e.gate.isSent ? p.gateSent : p.gateOpen
     return ('call' in e ? e.call.tool : l.check[e.check.kind] ?? e.check.kind) + ' · ' + state(e)
   }
+  function headline(e: Moment) {
+    if (e.kind === 'start' && e.result === 'running') {
+      if (isRetry(events, e)) return at === to ? t.open : t.retry
+      if (at === to) return e.call.tool + ' · ' + p.runningThen
+      if (/^(Agent|Task)$/.test(e.call.tool)) return t.delegated
+    }
+    if (e.kind === 'finish' && e.result === 'ok' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(e.call.tool)) return t.changed
+    if (e.kind === 'check' && e.check.kind === 'test' && e.result === 'failed') return p.lastTestFailed
+    return title(e)
+  }
   const detail = event && ('call' in event ? [event.call.who, event.call.what, event.kind === 'finish' && callTime(event.call.ms), event.kind === 'finish' && event.call.error]
-    : event.kind === 'gate' ? [event.gate.text, event.gate.score !== undefined && p.attention + ' ' + event.gate.score + '/100']
+    : event.kind === 'gate' ? [event.gate.at > to && time(event.gate.at), event.gate.text, event.gate.score !== undefined && p.attention + ' ' + event.gate.score + '/100']
     : [event.check.who, event.check.command, time(event.check.at)])
   const PlayIcon = playing ? Pause : at === to ? RotateCcw : Play
   return <Dialog.Root open onOpenChange={open => { if (!open) set({ replay: undefined }) }}>
@@ -89,16 +108,19 @@ function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
           <Clapperboard size={19} />
           <Dialog.Title>{t.title}</Dialog.Title>
           <Dialog.Description>{t.partial}</Dialog.Description>
+          <select aria-label={p.turn} value={turn} onChange={e => choose(Number(e.target.value))}>
+            {turns.map(i => <option key={i} value={i}>{p.turn} {number(i)} · {time(s.turns[i]!.startedAt)}</option>)}
+          </select>
           <Dialog.Close aria-label={p.dismiss}><X size={18} /></Dialog.Close>
         </header>
         <section className="rp-stage">
-          <div className="rp-meta"><span>{time(at)}</span><span>{p.calls} {frame.started}/{bars.length}</span><span>{dur(at - from)} / {dur(to - from)}</span></div>
-          <h2 data-tone={event?.result}>{event && at === to && event.kind === 'start' && event.result === 'running'
-            ? event.call.tool + ' · ' + p.runningThen : event ? title(event) : p.turn + ' ' + s.turnCount}</h2>
+          <div className="rp-meta"><span>{time(at)}</span><span>{p.calls} {frame.started}/{bars.length}</span>
+            <span>{t.edits} {frame.edits}</span><span>{p.failuresWord} {frame.failures}</span><span>{dur(at - from)} / {dur(to - from)}</span></div>
+          <h2 data-tone={event?.result}>{event ? headline(event) : p.turn + ' ' + number(turn)}</h2>
           <div className="rp-detail">{detail?.filter(Boolean).join(' · ')}</div>
           {keyEvents.length > 0 && <div className="rp-beats">
             {keyEvents.map(({ e, i }) => <button key={i} data-tone={e.result} aria-pressed={index === i} onClick={() => seek(e.at, i)}>
-              <span>{dur(e.at - from)}</span>{title(e)}{e.kind === 'gate' && e.gate.score !== undefined && ' · ' + e.gate.score + '/100'}
+              <span>{e.kind === 'gate' && e.gate.at > to ? time(e.gate.at) : dur(e.at - from)}</span>{title(e)}{e.kind === 'gate' && e.gate.score !== undefined && ' · ' + e.gate.score + '/100'}
             </button>)}
           </div>}
           <div className="rp-lanes">
@@ -121,8 +143,8 @@ function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
           <input aria-label={p.duration} type="range" min={from} max={to} value={Math.round(at)} aria-valuetext={time(at)} onChange={e => seek(e.target.valueAsNumber)} />
           <div className="rp-controls">
             <button onClick={toggle}><PlayIcon size={15} />{playing ? t.pause : t.play}</button>
-            <button aria-pressed={short} onClick={() => highlights(true)}>{t.highlights} · {dur(Math.min(30000, to - from))}</button>
-            <button aria-pressed={!short} onClick={() => highlights(false)}>{t.full}</button>
+            <button aria-pressed={short} onClick={() => changeMode(true)}>{t.highlights} · {dur(duration)}</button>
+            <button aria-pressed={!short} onClick={() => changeMode(false)}>{t.full}</button>
             <select aria-label={t.speed} value={speed} onChange={e => rate(Number(e.target.value))}>{[0.5, 1, 2, 4, 8].map(n => <option key={n} value={n}>{n}×</option>)}</select>
           </div>
         </section>
@@ -130,11 +152,11 @@ function Player({ s, data }: { s: WebSnapshot; data: ReplayData }) {
           <label>{t.evidence}
             <select value={index} onChange={e => { const i = Number(e.target.value); seek(events[i]!.at, i) }}>
               <option value={-1} disabled>{p.events}</option>
-              {events.map((e, i) => <option key={i} value={i}>{time(e.at)} · {title(e)} · {'call' in e ? e.call.who : e.kind === 'check' ? e.check.who : ''}</option>)}
+              {events.map((e, i) => <option key={i} value={i}>{time(e.kind === 'gate' ? e.gate.at : e.at)} · {title(e)} · {'call' in e ? e.call.who : e.kind === 'check' ? e.check.who : ''}</option>)}
             </select>
           </label>
-          <button onClick={() => seek(to)}>{t.cutoff} ↗</button>
-          <span style={{ visibility: at === to ? 'visible' : 'hidden' }}>{s.usage.credits !== undefined ? p.credits + ' ' + s.usage.credits : p.cost + ' $' + s.usage.usd.toFixed(2)}{s.usage.ctxPct !== undefined && ' · ' + p.context + ' ' + s.usage.ctxPct + '%'}</span>
+          <button onClick={() => seek(to)}>{to === s.now ? t.cutoff : t.cut} ↗</button>
+          {to === s.now && <span style={{ visibility: at === to ? 'visible' : 'hidden' }}>{s.usage.credits !== undefined ? p.credits + ' ' + s.usage.credits : s.usage.usd > 0 ? p.cost + ' $' + s.usage.usd.toFixed(2) : null}{s.usage.ctxPct !== undefined && ' · ' + p.context + ' ' + s.usage.ctxPct + '%'}</span>}
         </footer>
       </Dialog.Content>
     </Dialog.Portal>

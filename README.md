@@ -205,7 +205,7 @@ The waterfall shows every call in that time, nested under the agent that made it
 
 ![Turn waterfall, Events, Running now and where each turn went](docs/web/overview.png)
 
-Open **Replay** in the top bar or command palette to watch the latest turn in up to 30 seconds. Select a failure or a done gate marker to inspect the evidence, then follow the retry. Replay uses a partial snapshot in your browser. It keeps unfinished calls open and shows session cost and context only at the last update.
+Open **Replay** in the top bar or command palette. Pick a turn and watch up to 30 seconds of highlights. Follow a failed call through the gate decision and retry, or scrub the original timeline to inspect the evidence. Replay uses a partial snapshot in your browser.
 
 ### Tool calls
 
