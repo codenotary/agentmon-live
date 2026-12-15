@@ -4,9 +4,9 @@
 
 <h1 align="center">AgentMon Live</h1>
 
-<p align="center"><b>Your agent said done. AgentMon checked.</b></p>
+<p align="center"><b>What did you build with AI this year?</b></p>
 
-<p align="center">At month’s end, Review uses Git history to show what you built and links every claim to a commit.</p>
+<p align="center">Turn your Git history into a project story with <b>2026 Wrapped</b>. Explore the commits and pull requests behind each chapter.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcodenotary%2Fagentmon-live%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version" alt="Version">
@@ -14,19 +14,19 @@
   <a href="https://github.com/codenotary/agentmon-live/stargazers"><img src="https://img.shields.io/github/stars/codenotary/agentmon-live?style=social" alt="GitHub stars"></a>
 </p>
 
+<p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Explore the live demo without installing anything</a> · <a href="https://github.com/codenotary/agentmon-live">Star AgentMon Live on GitHub</a></p>
+
+[![The Review page: a project's story from its Git history, one chapter's evidence down to the commit and release, and the year's Wrapped](docs/web/review.gif)](https://codenotary.github.io/agentmon-live/review/)
+
+- **Review** lets you explore a month or the whole year. Choose **Share image** to save a summary without costs.
 - **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
 - **Live view** shows Claude Code, Codex and Kiro Crew sessions in one browser tab.
-- **Review** lets you pick a month, inspect the commits and download a summary with **Share image**.
-
-<p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Try the Review page in your browser</a> · Like it? <a href="https://github.com/codenotary/agentmon-live/stargazers">Give AgentMon Live a star</a></p>
 
 <p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#how-it-compares">How it compares</a> · <a href="#more">More</a></p>
 
 [![AgentMon Live demo: the done gate catches a failing test before Claude stops](docs/demo.png)](https://asciinema.org/a/1270436)
 
 [![The web view during a session: dials and rulers fill up while the main session starts subagents and the agent flow grows](docs/web/live.gif)](#the-web-view)
-
-[![The Review page: a project's story from its Git history, one chapter's evidence down to the commit and release, and the year's Wrapped](docs/web/review.gif)](https://codenotary.github.io/agentmon-live/review/)
 
 ## Install
 
