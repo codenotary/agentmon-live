@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { build } from 'esbuild'
 
-import { BUILT, builtHash, CHECK, sourceHash } from './source-hash.mjs'
+import { BUILT, builtHash, CHECK, PRICES, PRICES_SOURCE, sourceHash } from './source-hash.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const SERVER = join(HERE, '../server')
@@ -18,6 +18,7 @@ if (extra.length > 0) throw new Error(`the build made files the server does not 
 for (const file of BUILT) copyFileSync(join(HERE, 'dist', file), join(SERVER, file))
 // The view checks as a plain module, so `server/view-check.mjs` tells Claude what the page will leave out of a view file.
 await build({ entryPoints: [join(HERE, 'src/view.ts')], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', outfile: join(SERVER, CHECK), logLevel: 'warning' })
+await build({ entryPoints: [PRICES_SOURCE], bundle: true, format: 'esm', platform: 'neutral', target: 'es2022', outfile: join(SERVER, PRICES), logLevel: 'error' })
 // Last: the server takes this file's time as the build's.
 writeFileSync(join(SERVER, 'app.html'), built.replace('<head>', () => `<head>\n<meta name="agentmon-source" content="${sourceHash()}">\n<meta name="agentmon-built" content="${builtHash()}">`))
 

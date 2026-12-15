@@ -135,7 +135,7 @@ export function readGithub(url, root) {
   const slug = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url ?? '')?.[1]
   if (!slug || process.env.AGENTMON_REVIEW_GITHUB === 'off') return Promise.resolve(undefined)
   return new Promise(done => {
-    execFile('gh', ['pr', 'list', '-R', slug, '--state', 'all', '--limit', String(KEEP_PRS), '--json', 'number,state,createdAt,mergedAt,closedAt,reviewDecision'], { cwd: root, encoding: 'utf8', timeout: GH_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (e, out) => {
+    execFile('gh', ['pr', 'list', '-R', slug, '--state', 'all', '--limit', String(KEEP_PRS), '--json', 'number,title,state,headRefName,createdAt,mergedAt,closedAt,reviewDecision'], { cwd: root, encoding: 'utf8', timeout: GH_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (e, out) => {
       if (e) return done(undefined)
       try {
         done(parsePrs(JSON.parse(out)))
@@ -148,7 +148,7 @@ export function readGithub(url, root) {
 
 const iso = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v : undefined)
 
-// `gh pr list --json` as the page reads it: number, state, when it opened, merged or closed, and the review decision.
+// `gh pr list --json` as the page reads it: number, title, state, branch, when it opened, merged or closed, and the review decision.
 export function parsePrs(list) {
   if (!Array.isArray(list)) return []
   return list.flatMap(p => {
@@ -156,6 +156,8 @@ export function parsePrs(list) {
     if (!Number.isInteger(p?.number) || !created) return []
     const state = ['OPEN', 'MERGED', 'CLOSED'].includes(p.state) ? p.state : 'OPEN'
     const pr = { n: p.number, state, created }
+    if (textOf(p.title, TEXT.title)) pr.title = textOf(p.title, TEXT.title)
+    if (typeof p.headRefName === 'string' && p.headRefName) pr.branch = p.headRefName
     if (iso(p.mergedAt)) pr.merged = p.mergedAt
     if (iso(p.closedAt)) pr.closed = p.closedAt
     if (['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'].includes(p.reviewDecision)) pr.decision = p.reviewDecision
