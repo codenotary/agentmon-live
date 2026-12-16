@@ -55,7 +55,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
 
   const touched = (bar: Bar) => (isFileWork(bar.call) ? filesOf(bar.call) : isOver(bar, at) ? editedBy(bar) : [])
   // A new file takes a free place, or the one of the file left alone longest, so no other card moves.
-  const room = owners.size > 0 ? FILE_CARDS_WITH_AGENTS : FILE_CARDS
+  const room = crew.length > 0 ? FILE_CARDS_WITH_AGENTS : FILE_CARDS
   const places: string[] = []
   const usedAt = new Map<string, number>()
   seen.forEach((bar, i) => {
@@ -110,7 +110,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
     files, agents, place, screen, test, back, git: gitAt(data, at, isFlying), agentRows: Math.min(AGENT_CARDS, owners.size),
     isPlugged: place.kind === 'screen' && now === next?.bar && screen?.server !== undefined, isGrumbling: test?.result === 'failed' && next?.bar.test !== undefined && isOver(next.bar, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
     isShellUnseen: data.bars.some(b => workOf(b.call) === 'shell' && !b.call.agentId && !b.call.files && b.result !== 'denied' && isOver(b, at) && b.call.at <= at),
-    fileCount: new Set(data.bars.filter(b => !b.call.agentId && b.call.at <= at).flatMap(touched)).size, agentCount: crew.length, hasAgents: owners.size > 0,
+    fileCount: new Set(data.bars.filter(b => !b.call.agentId && b.call.at <= at).flatMap(touched)).size, agentCount: crew.length,
     doing: now && (!isOver(now, at) || at === now.knownAt) ? { tool: serverOf(now.call.tool)?.tool ?? now.call.tool, for: Math.min(at, now.knownAt) - now.call.at } : undefined,
     passed, idle: at - since,
   }

@@ -371,6 +371,13 @@ test('a call to an MCP server names the server and its tool, and a browser keeps
   assert.deepEqual([1050, 13050].map(ms => desk(ms).isPlugged), [true, false])
 })
 
+test('files have the whole column until the first subagent starts', () => {
+  const agents = [{ id: 'w1', type: 'worker', callId: 'c4' }]
+  const { desk } = deskOf([...['a', 'b', 'c', 'd'].map((name, i) => [1000 + i * 1000, 50, 'Read', `/p/${name}.ts`]), [9000, 50, 'Agent', 'worker']], { agents })
+  assert.deepEqual([desk(8000).files.length, desk(8000).agentCount], [4, 0])
+  assert.deepEqual([desk(9000).files.map(f => f.path), desk(9000).agentCount], [['/p/c.ts', '/p/d.ts'], 1])
+})
+
 test('five subagents have a card each, and one that ended says how', () => {
   const from = fixture().turns.at(-1).startedAt
   const ends = [['done', 20000], ['error', 22000], ['cancelled', 24000], ['running'], ['done', 70000], ['running']]

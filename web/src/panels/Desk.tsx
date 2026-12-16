@@ -50,7 +50,7 @@ export function Desk({ s, data, stops, at, position, positionOf, speed, l, t, st
       <div><b>{nameOf(f.path)}</b><span>{f.path.split('/').slice(-3, -1).join('/')}</span></div>
       <em key={f.edits}>{f.edits > 0 ? `${t.edits} ${f.edits}` : f.isRead && 'Read'}</em>
     </div>)}
-    {d.hasAgents && <div className="desk-head" style={{ top: AGENT_TOP - 22 }}>{p.subagents}{d.agentCount > 0 && ` · ${d.agentCount}`}</div>}
+    {d.agentCount > 0 && <div className="desk-head" style={{ top: AGENT_TOP - 22 }}>{p.subagents} · {d.agentCount}</div>}
     {d.agents.map((a, i) => <div key={a.id} className="desk-card desk-agent" data-live={a.since !== undefined} data-tone={a.end} data-rows={d.agentRows} style={{ top: AGENT_TOP + i * row, height: row - (d.agentRows > 2 ? 4 : 8) }}>
       <i data-new={a.isNew}>{a.end === 'ok' ? <Check size={20} /> : a.end === 'failed' ? <X size={20} /> : <Bot size={20} />}</i>
       <div><b>{names.get(a.id)?.short ?? a.id}</b><span>{a.text}</span>
