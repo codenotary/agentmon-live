@@ -544,14 +544,15 @@ test('a cron job shows as a session with a turn per run, a live run open, and le
   assert.equal(live.main.turnLive, true)
 
   writeFileSync(join(dir, 'cron-running/j1.r2.json'), JSON.stringify({ job_id: 'j1', started_at: 1090, pid: process.pid, pid_start: -1 }))
-  assert.deepEqual(kiro.readCron(dir, now + 600_000, 600_000), [])
+  // Only Linux tells a later process with the same pid apart; Kiro Crew writes its start time on every system.
+  assert.equal(kiro.readCron(dir, now + 600_000, 600_000).length, process.platform === 'linux' ? 0 : 1)
   assert.deepEqual(kiro.readCron(join(dir, 'none'), now, 600_000), [])
 })
 
 test('a run file naming pid 0 or -1 is no live run, and a long history is read from its end', () => {
   for (const pid of [0, -1, 'x']) assert.equal(kiro.isAlive(pid), false)
   assert.equal(kiro.isAlive(process.pid), true)
-  assert.equal(kiro.isAlive(process.pid, -1), false)
+  assert.equal(kiro.isAlive(process.pid, -1), process.platform !== 'linux')
   const file = join(mkdtempSync(join(tmpdir(), 'agentmon-tail-')), 'h.jsonl')
   writeFileSync(file, ['{"n":1}', '{"n":2}', '{"n":3}'].join('\n') + '\n')
   const size = readFileSync(file).length

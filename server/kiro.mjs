@@ -624,7 +624,9 @@ export function isAlive(pid, start) {
   } catch {
     return false
   }
-  return start === undefined || Number(start) === startOf(pid)
+  const started = startOf(pid)
+  // A start time nobody can read here is unknown, not another process's.
+  return start === undefined || started === undefined || Number(start) === started
 }
 
 // The gateway that asked for this server, while it runs. A gateway that was killed leaves the file behind, so the pid decides.
