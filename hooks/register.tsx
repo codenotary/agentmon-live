@@ -547,7 +547,6 @@ export const register: Register = on => {
     }
     if (CLEAR_ARGS.includes(arg)) {
       forgetSizes()
-      forgetTurns()
       // History goes; running and waiting agents and calls in flight stay.
       await Promise.all([
         update($, tools, () => ({})),
@@ -557,6 +556,7 @@ export const register: Register = on => {
         update($, calls, () => []),
         update($, trace, () => []),
         update($, steps, () => []),
+        forgetTurns($),
         update($, checks, () => []),
         update($, files, () => ({ read: [], edited: [], editedAt: 0 })),
         update($, lastCall, () => null),

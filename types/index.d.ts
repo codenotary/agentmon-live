@@ -379,6 +379,7 @@ declare module 'claude-code' {
       testReview: TestReview
       trace: TraceCall[]
       steps: Step[]
+      turns: WebTurn[]
       view: View
       active: Active[]
       checks: Check[]

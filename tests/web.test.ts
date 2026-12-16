@@ -200,6 +200,41 @@ test('/agentmon clear empties what the page draws from', async ($, on) => {
   expect(lastSnapshot(sent).turnCount).toBe(0)
 })
 
+test('the turns an earlier load of the mod listed stay, until the session or /agentmon clear ends them', async ($, on) => {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  engine(on)
+  const sent = posts(on)
+  const left = [1, 2].map(startedAt => ({ startedAt, wallMs: 1, buckets: {} }))
+  let kept: unknown = left
+  on('state.get', { plugin: 'agentmon-live', key: 'turns' }, () => ({ value: { value: kept, version: 1 } }) as never)
+  on('state.set', { plugin: 'agentmon-live', key: 'turns' }, (_, e) => {
+    kept = e.value
+    return { value: { isSet: true, version: 2 } } as never
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }) as never)
+  const listed = async () => {
+    await clock.advance(600)
+    await clock.settle()
+    return lastSnapshot(sent).turns.map(x => x.startedAt)
+  }
+  await clock.advance(5000)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  expect(await listed()).toEqual([1, 2])
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  const startedAt = clock.now()
+  await clock.advance(1000)
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' } as never)
+  expect(await listed()).toEqual([1, 2, startedAt])
+  await $.command.run({ origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 }, command: 'agentmon', args: 'clear' } as never)
+  expect(await listed()).toEqual([])
+  kept = left
+  await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { sessionId: 'sess-1' } } as never)
+  expect(kept).toEqual([])
+})
+
 // A session in /w whose commands each take 100 ms; `git` answers by subcommand, `written` gives a file's last change as ms into the command.
 async function shellSession($: Parameters<TestBody>[0], on: On, git: Record<string, string | undefined>, written: Record<string, number>) {
   withOptions(on, {})
