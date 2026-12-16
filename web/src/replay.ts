@@ -2,14 +2,15 @@ import type { Check, TraceCall, WebSnapshot } from '../../types/index'
 
 import { STARTS_AGENT } from './waterfall.ts'
 
-export const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/
+const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/
 export const REEL_MS = 30_000
 const TRAVEL_MS = 700
 const MAX_STOPS = 24
 const MAX_HOLDS = 8
 
 export type Result = Check['result'] | 'denied' | 'empty' | 'stale'
-export type Bar = { call: TraceCall; end: number; result: Result; knownAt: number; isTest: boolean }
+export type TestRun = { result: Result; ran?: number }
+export type Bar = { call: TraceCall; end: number; result: Result; knownAt: number; test?: TestRun }
 // A call Claude goes to on the desk, in play time: when it sets off and when it gets there.
 export type Stop = { bar: Bar; leave: number; arrive: number }
 export type Moment = { at: number; result: Result; critical: boolean } & (
@@ -34,12 +35,24 @@ function windowOf(s: WebSnapshot, index: number) {
   return { from, to, inside, gate }
 }
 
-export const fileOf = (call: TraceCall) => call.files?.[0] ?? call.what
+// What a call is on the desk: work on files, a command on the screen, or the start of a subagent.
+export function workOf({ tool, kind, files }: TraceCall): 'read' | 'edit' | 'shell' | 'agent' | undefined {
+  if (STARTS_AGENT.test(tool) || tool === 'spawn_agent') return 'agent'
+  if (EDITS.test(tool) || kind === 'edit') return 'edit'
+  if (tool === 'Read' || (kind === 'read' && files)) return 'read'
+  return tool === 'Bash' || kind === 'execute' ? 'shell' : undefined
+}
 
-// The files a finished call changed: an edit tool's own, or the ones git saw a command change.
+export const isFileWork = (call: TraceCall) => /^(read|edit)$/.test(workOf(call) ?? '')
+
+// The files a read or an edit is about.
+export const filesOf = (call: TraceCall) => (call.files?.length ? call.files : [call.what])
+
+// The files a finished call changed: an edit's own, or the ones a command is known to have changed.
 export function editedBy({ call, result }: Bar): string[] {
-  if (EDITS.test(call.tool)) return result === 'ok' ? [fileOf(call)] : []
-  return (call.tool === 'Bash' && call.files) || []
+  const work = workOf(call)
+  if (work === 'edit') return result === 'ok' ? filesOf(call) : []
+  return (work === 'shell' && call.files) || []
 }
 
 export function canReplay(s: WebSnapshot, index?: number): boolean {
@@ -50,8 +63,14 @@ export function canReplay(s: WebSnapshot, index?: number): boolean {
   return Boolean(s.trace?.some(inside) || s.checks?.some(inside) || span.gate)
 }
 
-// turnCount counts finished turns; the ring also holds the running one.
-export const turnNumber = (s: WebSnapshot, i: number) => s.turnCount - s.turns.filter(t => !t.isLive).length + i + 1
+// turnCount counts finished turns. The list also holds the running one, and a turn a stop hook sent back once more for each time.
+export function turnNumber(s: WebSnapshot, i: number): number {
+  const isNew = (t: WebSnapshot['turns'][number]) => !t.isContinued
+  const last = s.turnCount + s.turns.filter(t => t.isLive && isNew(t)).length
+  return Math.max(1, last - s.turns.slice(i + 1).filter(isNew).length)
+}
+
+const asTest = ({ result, ran }: { result: Result; ran?: number }): TestRun => ({ result: result === 'ok' && ran === 0 ? 'empty' : result, ...(ran === undefined ? {} : { ran }) })
 
 // The timestamps belong to the producer. Never extend an unfinished call to browser time.
 export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
@@ -63,26 +82,33 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   const events: Moment[] = []
   const tests = s.checks.filter(c => c.kind === 'test')
   const bars = calls.map((call): Bar => {
-    // The snapshot keeps only a check's last run. An earlier one ends with the same command, so the exit status is the test's.
-    const isTest = tests.some(t => t.at === call.at || t.command === call.what.split(/;|&&|\n/).at(-1)?.trim())
     const end = call.ms === undefined || call.ms < 0 ? undefined : call.at + call.ms
     const finished = end !== undefined && inside(end)
     const observed = finished || (end === undefined && to === s.now)
     const result: Result = observed && call.isDenied ? 'denied' : observed && call.isFailed ? 'failed' : finished ? 'ok' : active.has(call.id) ? 'running' : 'unknown'
     const critical = result === 'denied' || result === 'failed'
-    events.push({ kind: 'start', at: call.at, call, isTest, result: finished || active.has(call.id) ? 'running' : 'unknown', critical: false })
+    // A session with an older mod names only its last test run, as a check.
+    const told = call.test ?? tests.find(t => t.at === call.at)
+    const test = told && asTest(told.result === 'running' && result !== 'running' ? { result: 'unknown' } : told)
+    events.push({ kind: 'start', at: call.at, call, isTest: test !== undefined, result: finished || active.has(call.id) ? 'running' : 'unknown', critical: false })
     // Without a duration even a known rejection has no precise finish time.
-    if (finished || critical) events.push({ kind: 'finish', at: finished ? end : to, call, isTest, result, critical })
-    return { call, end: finished ? end : active.has(call.id) ? to : call.at, result, knownAt: finished ? end : to, isTest }
+    // A run in the background or behind a pipe ends well whatever its tests did; a failed call may have failed at something else.
+    const ended = result === 'ok' && test ? test.result : result
+    if (finished || critical) events.push({ kind: 'finish', at: finished ? end : to, call, isTest: test?.result === ended, result: ended, critical: critical || ended === 'failed' })
+    return { call, end: finished ? end : active.has(call.id) ? to : call.at, result, knownAt: finished ? end : to, ...(test ? { test } : {}) }
   })
   for (const check of s.checks) {
     if (!inside(check.at)) continue
-    const result = check.kind === 'test' && check.result === 'ok' && check.ran === 0 ? 'empty' : check.result
-    events.push({ kind: 'check', at: check.at, check, result, critical: result === 'failed' || result === 'empty' })
+    const run = bars.find(b => b.call.at === check.at)
+    // The check stands at its call's start, and its result is known at the call's end; until then the call says that it runs.
+    if (run && check.result === 'running') continue
+    const result = check.kind === 'test' ? asTest(check).result : check.result
+    const passedAt = run?.knownAt ?? check.at
+    events.push({ kind: 'check', at: passedAt, check, result, critical: result === 'failed' || result === 'empty' })
     if (check.kind === 'test' && result === 'ok') {
       // editedAt alone is the last edit. Per-file timestamps can prove an earlier change.
-      const edits = [s.files.editedAt, ...Object.values(s.files.editedTimes ?? {})]
-      const at = Math.min(...edits.filter(at => at > check.at && inside(at)))
+      const edits = [s.files.editedAt, ...Object.values(s.files.editedTimes ?? {}), ...bars.filter(b => b !== run && editedBy(b).length > 0).map(b => b.knownAt)]
+      const at = Math.max(passedAt, Math.min(...edits.filter(at => at > check.at && inside(at))))
       if (Number.isFinite(at)) events.push({ kind: 'check', at, check, result: 'stale', critical: true })
     }
   }
@@ -107,7 +133,7 @@ const spread = <T>(list: T[], room: number) => (room > 0 ? list.filter((_, i) =>
 // The calls that get time of their own: newest failures first, then each kind spread over the turn.
 function picked(bars: Bar[]): Bar[] {
   const isBad = (b: Bar) => b.result === 'failed' || b.result === 'denied'
-  const isKey = (b: Bar) => b.isTest || EDITS.test(b.call.tool) || editedBy(b).length > 0 || STARTS_AGENT.test(b.call.tool)
+  const isKey = (b: Bar) => b.test !== undefined || editedBy(b).length > 0 || /^(edit|agent)$/.test(workOf(b.call) ?? '')
   const main = bars.filter(b => !b.call.agentId)
   const list = main.filter(isBad).slice(-MAX_HOLDS)
   for (const kind of [main.filter(b => !isBad(b) && isKey(b)), main.filter(b => !isBad(b) && !isKey(b)), bars.filter(b => b.call.agentId)]) list.push(...spread(kind, MAX_STOPS - list.length))
@@ -122,14 +148,14 @@ function reelOf(from: number, to: number, bars: Bar[], events: Moment[]) {
     steps.set(at, { lead: Math.max(lead, old?.lead ?? 0), rest: Math.max(rest, old?.rest ?? 0) })
   }
   const visits = picked(bars)
-  for (const { call, end, knownAt, isTest } of visits) {
+  for (const { call, end, knownAt, test } of visits) {
     step(call.at, TRAVEL_MS, 0)
     if (end <= call.at) continue
-    const run = EDITS.test(call.tool) ? 800 : 1000 + Math.min(1400, (end - call.at) / 12)
+    const run = workOf(call) === 'edit' ? 800 : 1000 + Math.min(1400, (end - call.at) / 12)
     const next = visits.find(v => !v.call.agentId && !call.agentId && v.call.at > call.at && v.call.at < knownAt)
     // Claude leaves for the next call before this one is over, so its time to be seen comes before that.
     if (next) step(next.call.at, run + TRAVEL_MS, 0)
-    step(knownAt, next ? 300 : run, isTest ? 1200 : 350)
+    step(knownAt, next ? 300 : run, test ? 1200 : 350)
   }
   const holds = new Set(events.filter(e => e.at < to && (e.critical || e.kind === 'gate')).slice(-MAX_HOLDS).map(e => e.at))
   for (const at of holds) step(at, 300, 0)

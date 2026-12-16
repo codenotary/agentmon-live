@@ -100,7 +100,7 @@ export function toSnapshot(p: SnapshotParts): WebSnapshot {
   const span = turnSpan(ins)
   const pay = cacheCost(ins, p.usage.context.tokens ?? ins.ctx.at(-1) ?? ins.lastTokens ?? 0)
   const rows = span ? stepRows({ trace: p.trace, steps: p.steps, active: p.doing }, span) : []
-  const live: WebTurn[] = ins.turn ? [{ startedAt: ins.turn.startedAt, wallMs: p.now - ins.turn.startedAt, buckets: liveBuckets(ins.turn, p.now), isLive: true, ...(ins.turn.prompt === undefined ? {} : { prompt: ins.turn.prompt }), ...(ins.cacheTotal > 0 ? { cachePct: Math.round((ins.cacheRead / ins.cacheTotal) * 100) } : {}), ...(ins.turn.isCold ? { isCold: true } : {}) }] : []
+  const live: WebTurn[] = ins.turn ? [{ startedAt: ins.turn.startedAt, wallMs: p.now - ins.turn.startedAt, buckets: liveBuckets(ins.turn, p.now), isLive: true, ...(ins.turn.isContinued ? { isContinued: true } : {}), ...(ins.turn.prompt === undefined ? {} : { prompt: ins.turn.prompt }), ...(ins.cacheTotal > 0 ? { cachePct: Math.round((ins.cacheRead / ins.cacheTotal) * 100) } : {}), ...(ins.turn.isCold ? { isCold: true } : {}) }] : []
   const scored = (p.notes ?? []).filter(n => n.kind === 'done' && n.score !== undefined)
   // A turn's score is its last gate result: one sent back is judged again when it stops.
   const turns = [...p.turnRing, ...live].map((x, i, all) => {
@@ -163,7 +163,7 @@ export function toSnapshot(p: SnapshotParts): WebSnapshot {
 
 export function pushTurn(ring: WebTurn[], last: TurnTime | undefined): WebTurn[] {
   if (!last || ring.at(-1)?.startedAt === last.startedAt) return ring
-  return [...ring, { startedAt: last.startedAt, wallMs: last.wallMs, buckets: last.buckets, ...(last.prompt === undefined ? {} : { prompt: last.prompt }), ...(last.answer === undefined ? {} : { answer: last.answer }), ...(last.cachePct === undefined ? {} : { cachePct: last.cachePct }), ...(last.isCold ? { isCold: true } : {}) }].slice(-KEEP_TURNS)
+  return [...ring, { startedAt: last.startedAt, wallMs: last.wallMs, buckets: last.buckets, ...(last.prompt === undefined ? {} : { prompt: last.prompt }), ...(last.answer === undefined ? {} : { answer: last.answer }), ...(last.cachePct === undefined ? {} : { cachePct: last.cachePct }), ...(last.isCold ? { isCold: true } : {}), ...(last.isContinued ? { isContinued: true } : {}) }].slice(-KEEP_TURNS)
 }
 
 let isLooping = false

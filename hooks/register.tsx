@@ -594,6 +594,7 @@ export const register: Register = on => {
         clk = newClock(await $.clock.now(), true)
         clk.prompt = turn.prompt.slice(0, TURN_PROMPT)
       }
+      clk.isContinued = true
       if (sentBack) addMoment($, 'hooks', sentBack)
       sentBack = undefined
     } else if (e.agentId === undefined) {
@@ -792,7 +793,7 @@ export const register: Register = on => {
       update($, stats, v => ({ ...v, calls: (v.calls ?? 0) + 1 })),
       id !== undefined && update($, agents, all => all.map(a => (a.id === id ? { ...a, tools: a.tools + 1, others: (a.others ?? 0) + (cat === 'read' || cat === 'search' ? 0 : 1), files: agentFiles, lastAt: startedAt } : a))),
       tab && update($, calls, all => trimCalls([...all, { id: callId, at: startedAt, who, view: tab, what, ...label, result: 'running', ...(id === undefined ? {} : { agentId: id }) }])),
-      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(path ? { files: traceFiles([path], cwd) } : {}) }].slice(-KEEP_TRACE)),
+      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(path ? { files: traceFiles([path], cwd) } : {}), ...(scopes.length > 0 ? { test: { result: 'running' as const } } : {}) }].slice(-KEEP_TRACE)),
       found.length > 0 &&
         update($, checks, all => [
           ...all.filter(c => !found.some(f => f.kind === c.kind)),
@@ -828,7 +829,7 @@ export const register: Register = on => {
         // A shell command sent to the background runs on after its call: its row stays, under the task's id, until the task ends.
         update($, active, all => all.flatMap(a => (a.id !== callId ? (stoppedTask !== undefined && a.taskId === stoppedTask ? [] : [a]) : taskId === undefined ? [] : [{ ...a, taskId, isAsking: false }]))),
         ran === undefined && tab && update($, calls, all => all.map(c => (c.id === callId ? { ...c, result: t.unknown } : c))),
-        ran === undefined && $.clock.now().then(end => update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: end - startedAt, isFailed: true } : c)))),
+        ran === undefined && $.clock.now().then(end => update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: end - startedAt, isFailed: true, ...(c.test ? { test: { result: 'unknown' as const } } : {}) } : c)))),
         ran === undefined && found.length > 0 && update($, checks, all => all.map(c => (isMine(c) ? { ...c, result: 'unknown' as const } : c))),
       ])
     }
@@ -924,7 +925,7 @@ export const register: Register = on => {
         update($, lastCall, () => ({ tool: e.tool, what, ...label, who, model, at })),
         update($, flow, all => [...all, ...tallies(e.tool, cat).map(c => ({ cat: c, at }))].slice(-300)),
         tab && update($, calls, all => all.map(c => (c.id === callId ? { ...c, result: failed ? t.failed : 'ok', error } : c))),
-        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }) } : c))),
+        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}) } : c))),
         found.length > 0 && update($, checks, all => all.map(c => (isMine(c) ? { ...c, result: isBackground ? ('running' as const) : resultOf(c.kind), ...(c.kind === 'test' && counts ? counts : {}) } : c))),
         !failed && e.agentId === undefined && trackTasks($, e, r.result),
         !failed && sized && recordSize($, sized),

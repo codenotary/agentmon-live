@@ -46,6 +46,10 @@ test('a call shows the command the shell got, fails on its exit status, and runs
     ['shell', 'npm run lint', false],
   ])
   assert.deepEqual(s.active.map(a => [a.id, a.what]), [['call_5', 'npm run lint']])
+  const [a, b] = ['/home/dev/github/demo/src/a.ts', '/home/dev/github/demo/src/b.ts']
+  assert.deepEqual(s.trace.map(c => [c.kind, c.files, c.test?.result]), [
+    ['execute', undefined, 'failed'], ['read', [a], undefined], ['edit', [a, b], undefined], [undefined, undefined, undefined], ['execute', undefined, 'failed'], ['execute', undefined, undefined],
+  ])
 })
 
 test('a script handed back while its command runs passes no check: the exit status that comes later decides', () => {

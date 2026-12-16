@@ -160,8 +160,8 @@ function deskOf(calls, { checks = [], agents = [], gate = null, wall = 60000 } =
 test('the desk follows a failing test, its fix, the pass and a later edit', () => {
   const run = 'date; node --test total.test.mjs'
   const { desk } = deskOf([
-    [8000, 190, 'Write', '/p/total.mjs'], [11000, 200, 'Bash', run, { isFailed: true, error: 'not ok 1' }],
-    [13500, 170, 'Edit', '/p/total.mjs'], [15300, 180, 'Bash', run], [18000, 200, 'Edit', '/p/total.mjs'], [43000, 30, 'Read', '/p/shot.png'],
+    [8000, 190, 'Write', '/p/total.mjs'], [11000, 200, 'Bash', run, { isFailed: true, error: 'not ok 1', test: { result: 'failed' } }],
+    [13500, 170, 'Edit', '/p/total.mjs'], [15300, 180, 'Bash', run, { test: { result: 'ok', ran: 2 } }], [18000, 200, 'Edit', '/p/total.mjs'], [43000, 30, 'Read', '/p/shot.png'],
   ], { checks: [{ at: 15300, command: 'node --test total.test.mjs', result: 'ok', ran: 2 }] })
   assert.deepEqual(desk(0).place, { kind: 'home' })
   assert.equal(desk(0).test, undefined)
@@ -180,17 +180,64 @@ test('the desk follows a failing test, its fix, the pass and a later edit', () =
 
 test('a turn that ends on a failed test run ends with a grumble, and a failure that is no test has none', () => {
   const bad = { isFailed: true, error: 'no' }
-  assert.equal(deskOf([[1000, 100, 'Bash', 'npm test', bad]], { checks: [{ at: 1000, command: 'npm test', result: 'failed' }] }).desk(60000).isGrumbling, true)
+  assert.equal(deskOf([[1000, 100, 'Bash', 'npm test', { ...bad, test: { result: 'failed' } }]]).desk(60000).isGrumbling, true)
   assert.equal(deskOf([[1000, 100, 'Bash', 'ls /nowhere', bad]]).desk(60000).isGrumbling, false)
 })
 
-test('a command counts as the test only when the test comes last, so its exit status is the one read', () => {
-  const checks = [{ at: 30000, command: 'npm test', result: 'ok', ran: 4 }]
-  const { data } = deskOf([
-    [1000, 100, 'Bash', 'cd web && npm test'], [2000, 100, 'Bash', 'npm test; echo done', { isFailed: true }], [3000, 100, 'Bash', 'npm test | tail -3'],
-    [4000, 100, 'Bash', 'git commit -m "fix npm test"'], [30000, 100, 'Bash', 'make all'],
-  ], { checks })
-  assert.deepEqual(data.bars.map(b => b.isTest), [true, false, false, false, true])
+test('a call says itself whether it ran tests and how they ended, whatever its text and its exit status', () => {
+  const { desk, data, from } = deskOf([
+    [1000, 100, 'Bash', 'cd /a/long/path && npm tes', { isFailed: true, test: { result: 'failed' } }], [3000, 100, 'Bash', 'npm test | tail -3', { test: { result: 'failed', ran: 3 } }],
+    [5000, 50, 'Bash', 'npm test', { test: { result: 'unknown' } }], [7000, 100, 'Bash', 'npm test', { test: { result: 'ok', ran: 0 } }], [9000, 100, 'Bash', 'echo npm test'],
+  ])
+  assert.deepEqual([1200, 3200, 5200, 7200, 9200].map(ms => desk(ms).test), [{ result: 'failed' }, { result: 'failed', ran: 3 }, { result: 'unknown' }, { result: 'empty', ran: 0 }, { result: 'empty', ran: 0 }])
+  // A run in the background returned at once: the headline must not call it passed either.
+  assert.deepEqual([3100, 5050].map(ms => frameAt(data, from + ms).event.result), ['failed', 'unknown'])
+  // A session with an older mod says it only in its last check.
+  assert.deepEqual(deskOf([[1000, 100, 'Bash', 'npm test']], { checks: [{ at: 1000, command: 'npm test', result: 'ok', ran: 4 }] }).desk(5000).test, { result: 'ok', ran: 4 })
+})
+
+test('a test run has no result before it is over, in the headline as on the lamp', () => {
+  const check = { at: 10000, command: 'npm test', result: 'failed' }
+  const { data, from, desk } = deskOf([[10000, 8000, 'Bash', 'npm test', { isFailed: true, test: { result: 'failed' } }]], { checks: [check] })
+  assert.deepEqual([frameAt(data, from + 17999).event.result, desk(17999).test.result], ['running', 'running'])
+  const { event } = frameAt(data, from + 18000)
+  assert.deepEqual([event.kind, event.result, desk(18000).test.result], ['check', 'failed', 'failed'])
+  // Still open: the call's own start is the last thing known, so a retry shows as one.
+  const s = fixture()
+  const at = s.now - 5000
+  Object.assign(s, { gate: null, checks: [{ ...s.checks[0], at, result: 'running' }], active: [{ id: 'r2', startedAt: at }] })
+  s.trace = [{ id: 'r1', at: at - 9000, ms: 100, tool: 'Bash', what: 'npm test', who: 'main session', isFailed: true, test: { result: 'failed' } }, { id: 'r2', at, tool: 'Bash', what: 'npm test', who: 'main session', test: { result: 'running' } }]
+  const open = replayOf(s)
+  assert.equal(isRetry(open.events, frameAt(open, open.to).event), true)
+})
+
+test('a command that changes files after a pass turns the lamp yellow like an edit, the test command itself does not', () => {
+  const pass = [1000, 100, 'Bash', 'sed -i x a.ts && npm test', { files: ['a.ts'], test: { result: 'ok', ran: 3 } }]
+  const change = [5000, 100, 'Bash', 'sed -i y b.ts', { files: ['b.ts'] }]
+  const checks = [{ at: 1000, command: 'npm test', result: 'ok', ran: 3 }]
+  const { desk, data } = deskOf([pass, [3000, 100, 'Bash', 'ls', { files: [] }], change], { checks })
+  assert.deepEqual([4000, 5050, 5100].map(ms => desk(ms).test.result), ['ok', 'ok', 'stale'])
+  assert.equal(data.events.filter(e => e.result === 'stale').length, 1)
+  // The same for a pass that is not the last run.
+  const later = deskOf([pass, change, [9000, 100, 'Bash', 'npm test', { test: { result: 'ok', ran: 3 } }]], { checks: [{ ...checks[0], at: 9000 }] })
+  assert.deepEqual([4000, 5100, 9100].map(ms => later.desk(ms).test.result), ['ok', 'stale', 'ok'])
+})
+
+test('a chat of another agent shows its files, edits, commands and subagents like one of Claude Code', () => {
+  const agents = [{ id: 'w1', type: 'worker', callId: 'c4' }]
+  const { desk, data, from } = deskOf([
+    [1000, 100, 'shell', 'sed -n 1,9p src/a.ts', { kind: 'read', files: ['/w/src/a.ts'] }], [3000, 100, 'apply_patch', 'src/a.ts src/b.ts', { kind: 'edit', files: ['/w/src/a.ts', '/w/src/b.ts'] }],
+    [5000, 100, 'shell', 'ls', { kind: 'read' }], [7000, 100, 'shell', 'npm test', { kind: 'execute', test: { result: 'ok' } }], [9000, 100, 'spawn_agent', 'worker'],
+  ], { agents })
+  assert.deepEqual(desk(4000).files.map(f => [f.path, f.edits, f.isRead]), [['/w/src/a.ts', 1, true], ['/w/src/b.ts', 1, false]])
+  assert.deepEqual([desk(1050).place.kind, desk(5050).place.kind, desk(7050).place.kind, desk(9050).place.kind], ['file', 'screen', 'screen', 'agent'])
+  assert.equal(frameAt(data, from + 60000).edits, 1)
+  // Nobody says which files a command of such a chat changed; one that only reads changed none.
+  assert.deepEqual([desk(6000).isShellUnseen, desk(8000).isShellUnseen], [false, true])
+})
+
+test('the file count takes in the files Highlights passes by', () => {
+  assert.equal(deskOf(Array.from({ length: 50 }, (_, i) => [1000 * (i + 1), 100, 'Read', `f${i % 40}.ts`])).desk(59000).fileCount, 40)
 })
 
 test('a sixth file takes the place of the one left alone longest and moves no other card', () => {
@@ -281,4 +328,13 @@ test('turns count from 1, also while one is running', () => {
   assert.equal(turnNumber({ turnCount: 0, turns: [turns[1]] }, 0), 1)
   assert.equal(turnNumber({ turnCount: 1, turns }, 1), 2)
   assert.equal(turnNumber({ turnCount: 5, turns: [turns[0]] }, 0), 5)
+  // A turn the done gate sent back goes on as the same turn, also while it runs.
+  const [one, live] = turns
+  const again = { ...one, isContinued: true }
+  const numbers = (turnCount, list) => list.map((_, i) => turnNumber({ turnCount, turns: list }, i))
+  assert.deepEqual(numbers(1, [one, again]), [1, 1])
+  assert.deepEqual(numbers(3, [one, one, again, again, one, live]), [1, 2, 2, 2, 3, 4])
+  assert.deepEqual(numbers(2, [one, one, { ...live, isContinued: true }]), [1, 2, 2])
+  // An older mod does not mark them: no number below 1.
+  assert.deepEqual(numbers(1, [one, one]), [1, 1])
 })

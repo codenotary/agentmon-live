@@ -1,10 +1,8 @@
 import type { Card } from '../../types/index'
 
 import { callText } from './format.ts'
-import { editedBy, fileOf, type Bar, type ReplayData, type Result, type Stop } from './replay.ts'
-import { STARTS_AGENT } from './waterfall.ts'
+import { editedBy, filesOf, isFileWork, workOf, type Bar, type ReplayData, type Result, type Stop, type TestRun } from './replay.ts'
 
-const IS_FILE = /^(Read|Edit|Write|MultiEdit|NotebookEdit)$/
 const FILE_CARDS = 5
 const FILE_CARDS_WITH_AGENTS = 2
 const AGENT_CARDS = 2
@@ -24,7 +22,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const next = stops.findLast(s => s.leave <= position)
 
   const spawned = new Map(cards.flatMap(c => {
-    const bar = data.bars.find(b => STARTS_AGENT.test(b.call.tool) && b.call.id === c.callId)
+    const bar = data.bars.find(b => workOf(b.call) === 'agent' && b.call.id === c.callId)
     return bar ? [[c.id, bar] as const] : []
   }))
   const owners = new Set([...spawned.keys(), ...data.bars.flatMap(b => b.call.agentId ?? [])])
@@ -42,12 +40,13 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const agents = [...crew].sort((a, b) => Number(b.since !== undefined) - Number(a.since !== undefined) || b.lastAt - a.lastAt)
     .slice(0, AGENT_CARDS).sort((a, b) => a.seenAt - b.seenAt)
 
+  const touched = (bar: Bar) => (isFileWork(bar.call) ? filesOf(bar.call) : isOver(bar, at) ? editedBy(bar) : [])
   // A new file takes a free place, or the one of the file left alone longest, so no other card moves.
   const room = owners.size > 0 ? FILE_CARDS_WITH_AGENTS : FILE_CARDS
   const places: string[] = []
   const usedAt = new Map<string, number>()
   seen.forEach((bar, i) => {
-    const paths = IS_FILE.test(bar.call.tool) ? [fileOf(bar.call)] : isOver(bar, at) ? editedBy(bar) : []
+    const paths = touched(bar)
     for (const path of paths) usedAt.set(path, i)
     for (const path of paths.filter(p => !places.includes(p))) {
       if (places.length < room) places.push(path)
@@ -62,8 +61,8 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const files = places.map((path): FileCard => {
     const done = data.bars.filter(b => !b.call.agentId && b.knownAt <= at)
     return {
-      path, edits: done.filter(b => editedBy(b).includes(path)).length, isRead: done.some(b => b.call.tool === 'Read' && b.result === 'ok' && fileOf(b.call) === path),
-      isLive: now !== undefined && (IS_FILE.test(now.call.tool) ? fileOf(now.call) === path && !isOver(now, at) : isOver(now, at) && editedBy(now).includes(path)),
+      path, edits: done.filter(b => editedBy(b).includes(path)).length, isRead: done.some(b => workOf(b.call) === 'read' && b.result === 'ok' && filesOf(b.call).includes(path)),
+      isLive: now !== undefined && touched(now).includes(path) && isFileWork(now.call) !== isOver(now, at),
     }
   })
 
@@ -71,13 +70,16 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const place = ((): Place => {
     if (!next || isDone) return { kind: 'home' }
     const { call } = next.bar
-    if (IS_FILE.test(call.tool)) return { kind: 'file', row: places.includes(fileOf(call)) ? places.indexOf(fileOf(call)) : Math.min(places.length, room - 1) }
-    if (!STARTS_AGENT.test(call.tool)) return { kind: 'screen' }
+    if (isFileWork(call)) {
+      const row = places.indexOf(filesOf(call)[0]!)
+      return { kind: 'file', row: row < 0 ? Math.min(places.length, room - 1) : row }
+    }
+    if (workOf(call) !== 'agent') return { kind: 'screen' }
     const row = agents.findIndex(a => spawned.get(a.id)?.call.id === call.id)
     return { kind: 'agent', row: row < 0 ? Math.min(agents.length, AGENT_CARDS - 1) : row }
   })()
 
-  const shown = stops.findLast(s => s.arrive <= position && !IS_FILE.test(s.bar.call.tool) && !STARTS_AGENT.test(s.bar.call.tool))
+  const shown = stops.findLast(s => s.arrive <= position && !isFileWork(s.bar.call) && workOf(s.bar.call) !== 'agent')
   const screen = shown && {
     call: shown.bar.call, result: isOver(shown.bar, at) ? shown.bar.result : 'running' as Result, for: Math.max(0, at - shown.bar.call.at),
     files: isOver(shown.bar, at) ? editedBy(shown.bar) : [],
@@ -89,19 +91,20 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const since = now ? now.knownAt : data.from
   const passed = data.bars.filter(b => !b.call.agentId && b !== now && b.call.at >= since && b.call.at <= at).length
   return {
-    files, agents, place, screen, test, isGrumbling: test?.result === 'failed' && next !== undefined && next.bar.isTest && isOver(next.bar, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
-    isShellUnseen: data.bars.some(b => b.call.tool === 'Bash' && !b.call.agentId && !b.call.files && b.result !== 'denied' && isOver(b, at) && b.call.at <= at),
-    fileCount: usedAt.size, agentCount: crew.length, hasAgents: owners.size > 0,
+    files, agents, place, screen, test, isGrumbling: test?.result === 'failed' && next?.bar.test !== undefined && isOver(next.bar, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
+    isShellUnseen: data.bars.some(b => workOf(b.call) === 'shell' && !b.call.agentId && !b.call.files && b.result !== 'denied' && isOver(b, at) && b.call.at <= at),
+    fileCount: new Set(data.bars.filter(b => !b.call.agentId && b.call.at <= at).flatMap(touched)).size, agentCount: crew.length, hasAgents: owners.size > 0,
     doing: now && (!isOver(now, at) || at === now.knownAt) ? { tool: now.call.tool, for: Math.min(at, now.knownAt) - now.call.at } : undefined,
     passed, idle: at - since,
   }
 }
 
-// The last test run known at `at`. The recorded check stands at its call's start, so it counts only once that call is over.
-function testAt(data: ReplayData, at: number): { result: Result; ran?: number } | undefined {
-  const run = data.bars.findLast(b => b.isTest && b.call.at <= at)
+// The last test run known at `at`.
+function testAt(data: ReplayData, at: number): TestRun | undefined {
+  const run = data.bars.findLast(b => b.test && b.call.at <= at)
   if (run && !isOver(run, at)) return { result: 'running' }
   const check = data.events.findLast(e => e.kind === 'check' && e.check.kind === 'test' && e.at <= at)
-  if (check?.kind === 'check' && !(run && run.call.at > check.at)) return { result: check.result, ran: check.check.ran }
-  return run && { result: run.result }
+  if (check?.kind === 'check' && !(run && run.call.at > check.check.at)) return { result: check.result, ran: check.check.ran }
+  const isStale = run?.test?.result === 'ok' && data.bars.some(b => b.call.at > run.call.at && b.knownAt <= at && editedBy(b).length > 0)
+  return isStale ? { ...run.test, result: 'stale' } : run?.test
 }

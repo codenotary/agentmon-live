@@ -153,11 +153,11 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         {s && st.sessions.size > 1 ? <SessionPicker s={s} p={p} sessions={st.sessions} /> : s ? <span className="min-w-0 font-mono text-xs text-ink-2 [overflow-wrap:anywhere] lg:truncate">{whereOf(s)}</span> : null}
         {gate ? <span className={`font-mono text-[11px] whitespace-nowrap ${gate.ok ? 'text-good' : 'text-warn'}`} title={gate.text || undefined} data-testid="gate-chip">{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</span> : null}
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
-        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
           {!isReviewDemo && st.mode === 'live' && live && canReplay(live) && (
             <button type="button" className="icon-btn whitespace-nowrap" aria-label={replayLabels(live.lang).title} title={replayLabels(live.lang).title} data-testid="replay-toggle" onClick={() => set({ replay: { s: live } })}>
-              <Clapperboard size={14} aria-hidden /><span className="max-md:hidden">{replayLabels(live.lang).title}</span>
+              <Clapperboard size={14} aria-hidden /><span className="max-md:hidden xl:max-2xl:hidden">{replayLabels(live.lang).title}</span>
             </button>
           )}
           {isReviewDemo ? null : st.mode === 'live' ? (

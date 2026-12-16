@@ -5,10 +5,10 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { WebSnapshot } from '../../../types/index'
 import { agentNames, callText, callTime, dur, time, whoOf } from '../format.ts'
 import { labelsOf } from '../labels.ts'
-import { canReplay, clockMap, EDITS, frameAt, isRetry, replayOf, stopsOf, turnNumber, type Moment, type ReplayData, type Result } from '../replay.ts'
+import { canReplay, clockMap, frameAt, isRetry, replayOf, stopsOf, turnNumber, workOf, type Moment, type ReplayData, type Result } from '../replay.ts'
 import { replayLabels } from '../replayLabels.ts'
 import { set } from '../store.ts'
-import { STARTS_AGENT, xOf } from '../waterfall.ts'
+import { xOf } from '../waterfall.ts'
 import { Desk } from './Desk.tsx'
 import './replay.css'
 
@@ -98,13 +98,13 @@ function Player({ s, data, turn, turns, choose }: { s: WebSnapshot; data: Replay
     if (e.kind === 'start' && e.result === 'running') {
       if (isRetry(events, e)) return at === to ? t.open : t.retry
       if (at === to) return e.call.tool + ' · ' + p.runningThen
-      if (STARTS_AGENT.test(e.call.tool)) return t.delegated
+      if (workOf(e.call) === 'agent') return t.delegated
     }
-    if ('call' in e && (e.result === 'running' || e.result === 'ok')) return e.call.label && !EDITS.test(e.call.tool) ? e.call.label : e.call.tool + ' · ' + callText(e.call)
+    if ('call' in e && (e.result === 'running' || e.result === 'ok')) return e.call.label && workOf(e.call) !== 'edit' ? e.call.label : e.call.tool + ' · ' + callText(e.call)
     if (e.kind === 'check' && e.check.kind === 'test' && e.result === 'failed') return p.lastTestFailed
     return title(e)
   }
-  const detail = event && ('call' in event ? [event.call.who, event.call.what, event.kind === 'finish' && callTime(event.call.ms), event.kind === 'finish' && event.call.tool === 'Bash' && event.call.files?.length && `${t.edits}: ${event.call.files.map(f => f.split('/').pop()).join(', ')}`, event.kind === 'finish' && event.call.error]
+  const detail = event && ('call' in event ? [event.call.who, event.call.what, event.kind === 'finish' && callTime(event.call.ms), event.kind === 'finish' && workOf(event.call) === 'shell' && event.call.files?.length && `${t.edits}: ${event.call.files.map(f => f.split('/').pop()).join(', ')}`, event.kind === 'finish' && event.call.error]
     : event.kind === 'gate' ? [event.gate.at > to && time(event.gate.at), event.gate.text, event.gate.score !== undefined && p.attention + ' ' + event.gate.score + '/100']
     : [event.check.who, event.check.command, time(event.check.at)])
   const PlayIcon = playing ? Pause : at === to ? RotateCcw : Play

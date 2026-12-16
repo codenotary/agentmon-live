@@ -44,6 +44,8 @@ export type TurnTime = {
   // Claude's final answer, masked and cut short; absent while the turn runs.
   answer?: string
   wallMs: number
+  // A stop hook sent the turn back: this is the part after that, of the same turn.
+  isContinued?: boolean
   buckets: Record<string, number>
   steps: number
   ctxStart?: number
@@ -207,8 +209,9 @@ export type Call = { id?: string; at: number; who: string; view: View; what: str
 
 // Every tool call of the session, for the web view's waterfall; `ms` once it reported back.
 // `to` is a SendMessage's recipient, as the call names it.
+// `test`: the call ran tests, and how they ended. `kind`: what a call of another agent did, whose tool names the page does not know.
 // `files`: the file a call reads or edits, or the ones a shell command of the main session changed, from the session's folder; absent where nothing says.
-export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[] }
+export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[]; test?: Pick<Check, 'result' | 'ran'>; kind?: 'read' | 'edit' | 'execute' }
 
 export type CheckKind = 'test' | 'lint' | 'typecheck' | 'build'
 
@@ -275,7 +278,7 @@ export type TestEdit = { path: string; removed: number; skips: number; at: numbe
 export type TestReview = { files: TestEdit[]; dropped: { command: string; ran: number; skipped: number; ranNow: number; skippedNow: number }[]; isGreen: boolean }
 
 // One turn on the web view's clock; `isLive` while it still runs. `attention`: the done gate's last score for it, when it judged the turn.
-export type WebTurn = { startedAt: number; wallMs: number; buckets: Record<string, number>; isLive?: boolean; prompt?: string; answer?: string; attention?: number; cachePct?: number; isCold?: boolean }
+export type WebTurn = { startedAt: number; wallMs: number; buckets: Record<string, number>; isLive?: boolean; isContinued?: boolean; prompt?: string; answer?: string; attention?: number; cachePct?: number; isCold?: boolean }
 
 export type Actor = 'you' | 'model' | 'shell' | 'files' | 'web' | 'browser' | 'agents' | 'skills' | 'hooks' | 'mcp' | 'memory'
 // One model request of the main loop; `ms` is set once its answer is in. With a `note` it is a moment that is no call: a hook's context, a memory file loaded, a typed command.

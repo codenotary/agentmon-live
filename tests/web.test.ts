@@ -235,6 +235,44 @@ test('the turns an earlier load of the mod listed stay, until the session or /ag
   expect(kept).toEqual([])
 })
 
+test('a call says whether it ran tests and how they ended, and a turn that was sent back says so', async ($, on) => {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  engine(on)
+  const sent = posts(on)
+  const long = `cd ${'/deep'.repeat(30)} && npm test`
+  on('tool.call', async (_, e) => {
+    await clock.advance(100)
+    const command = String((e as { command?: string }).command)
+    if (command === long) return { result: {}, isError: true, text: 'Exit code 1' }
+    return { result: { stdout: command.includes('|') ? '# tests 3\n# pass 2\n# fail 1' : '# tests 2\n# pass 2\n# fail 0' } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  const end = { answer: 'done', durationMs: 1000, isAborted: false, reason: 'answer' }
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  for (const command of [long, 'git add -A && npm test', 'npm test | tail -3', 'npm run lint', 'echo "npm test"']) await $.tool.call({ tool: 'Bash', command })
+  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+  await clock.advance(600)
+  await clock.settle()
+  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown'])
+  expect(lastSnapshot(sent).trace?.[1]?.test?.ran).toBe(2)
+  await $.turn.complete({ ...end, turnId: 'm1' } as never)
+  await clock.advance(1000)
+  // The done gate sends it back: the same turn goes on, with no text of its own.
+  await $.turn.start({ text: '', turnId: 'm2' } as never)
+  await clock.advance(1000)
+  await clock.settle()
+  expect(lastSnapshot(sent).turns.map(x => [Boolean(x.isLive), Boolean(x.isContinued)])).toEqual([[false, false], [true, true]])
+  await $.turn.complete({ ...end, turnId: 'm2' } as never)
+  await $.turn.start({ text: 'next', turnId: 'm3' } as never)
+  await clock.advance(1000)
+  await clock.settle()
+  expect(lastSnapshot(sent).turnCount).toBe(1)
+  expect(lastSnapshot(sent).turns.map(x => [Boolean(x.isLive), Boolean(x.isContinued)])).toEqual([[false, false], [false, true], [true, false]])
+})
+
 // A session in /w whose commands each take 100 ms; `git` answers by subcommand, `written` gives a file's last change as ms into the command.
 async function shellSession($: Parameters<TestBody>[0], on: On, git: Record<string, string | undefined>, written: Record<string, number>) {
   withOptions(on, {})
@@ -399,7 +437,7 @@ const FULL = {
     isPaneOpen: true,
     build: 'x',
     testReview: { files: [], dropped: [], isGreen: false },
-    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234', files: traceFiles(Array.from({ length: 50 }, (_, n) => `/w/src/some/folder/file-${n}.ts`), '/w') })),
+    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234', test: { result: 'unknown' as const, ran: 10_000 }, files: traceFiles(Array.from({ length: 50 }, (_, n) => `/w/src/some/folder/file-${n}.ts`), '/w') })),
     steps: [],
 }
 

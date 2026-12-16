@@ -263,6 +263,11 @@ button.wf-row:hover { background: var(--surface-2); }
   .section { scroll-margin-top: 69px; }
   .side-nav { order: 2; top: 53px; flex: none; flex-direction: column; align-self: flex-start; width: 245px; height: calc(100vh - 53px); padding: 18px 12px; overflow-y: auto; border-bottom: 0; border-left: 1px solid var(--line); background: var(--surface-1); mask-image: none; }
 }
+/* The top bar has two rows at these widths. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .section { scroll-margin-top: 113px; }
+  .side-nav { top: 103px; height: calc(100vh - 103px); }
+}
 
 /* The event feed: a rail with one mark per event. */
 .event { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 7px 4px 7px 16px; }
