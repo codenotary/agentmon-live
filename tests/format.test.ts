@@ -80,6 +80,10 @@ test('gitSteps lists what a command did in git, unless git says it refused', () 
   expect(gitSteps('git commit -m a; git -C /w commit -m b; gh pr create --fill', '')).toEqual(['commit', 'commit', 'pr'])
   expect(gitSteps("git commit -F - <<'EOF'\nFix it\n\ngit push\nEOF", '')).toEqual(['commit'])
   expect(gitSteps('echo "git commit" && git commit-tree x && git log --grep commit && gh pr view 3', '')).toEqual([])
+  // One way to read each option, or a command with many `-c` would hold the session for seconds.
+  const startedAt = performance.now()
+  for (const option of ['-c ', '-c -a ', '-c "-a ', "-c '-a ", '-a ']) expect(gitSteps(`git ${option.repeat(2000)}x`, '')).toEqual([])
+  expect(performance.now() - startedAt).toBeLessThan(1000)
   // Taking a branch away sends no commit anywhere, and an amended commit is no new one.
   expect(gitSteps('git push origin --delete old && git push -n && git commit --amend --no-edit && git push -q origin fix-n', '')).toEqual(['push'])
   expect(gitSteps('git commit -m a | cat', 'On branch main\nnothing to commit, working tree clean')).toEqual([])

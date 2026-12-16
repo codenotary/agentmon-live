@@ -64,7 +64,7 @@ function hidesExit(command, kind) {
   return !checksOf(command.split(/[;\n]/).findLast(l => l.trim()) ?? '').some(c => c.kind === kind)
 }
 
-const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
+const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s"']\S*)\s+|-(?![cC]\s)\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
 // As `gitSteps` in hooks/format.ts, but with no output to tell a refused push: past a pipe nothing is claimed.
 export function gitStepsOf(command) {
   if (hidesPipe(command)) return []

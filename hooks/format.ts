@@ -283,7 +283,7 @@ function partsOf(command: string): { blank: string; parts: { head: string; part:
   return { blank, parts }
 }
 
-const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
+const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s"']\S*)\s+|-(?![cC]\s)\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
 const GIT_REFUSED = /^\s*!\s*\[(?:remote )?rejected\]|^error: failed to push|^fatal: |^Everything up-to-date|nothing to commit|nothing added to commit|no changes added to commit/m
 
 // The commits, pushes and new pull requests of a command that ended well, in its order. Past a pipe its exit status says nothing, so git's own words decide.
