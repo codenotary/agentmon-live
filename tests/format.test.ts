@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { brief, describe, dropHeredocs, failLine, findCheck, findChecks, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
+import { brief, describe, dropHeredocs, failLine, findCheck, findChecks, gitSteps, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
 import { bump } from '../hooks/insights'
 
 test('findCheck on a 200 KB command of unterminated heredocs stays fast', () => {
@@ -73,6 +73,18 @@ test('findCheck recognizes RSpec, PHPUnit and Mix test commands', () => {
   for (const command of ['rspec-helpers', 'bundle exec rspec-helpers', 'vendor/bin/phpunit-helper', 'mix test.watch']) {
     expect(findCheck(command)).toBeUndefined()
   }
+})
+
+test('gitSteps lists what a command did in git, unless git says it refused', () => {
+  expect(gitSteps('cd x && git add -A && git -c user.name=t commit -qm "a; git push" && git push origin main 2>&1 | tail -1', 'main -> main')).toEqual(['commit', 'push'])
+  expect(gitSteps('git commit -m a; git -C /w commit -m b; gh pr create --fill', '')).toEqual(['commit', 'commit', 'pr'])
+  expect(gitSteps("git commit -F - <<'EOF'\nFix it\n\ngit push\nEOF", '')).toEqual(['commit'])
+  expect(gitSteps('echo "git commit" && git commit-tree x && git log --grep commit && gh pr view 3', '')).toEqual([])
+  // Taking a branch away sends no commit anywhere, and an amended commit is no new one.
+  expect(gitSteps('git push origin --delete old && git push -n && git commit --amend --no-edit && git push -q origin fix-n', '')).toEqual(['push'])
+  expect(gitSteps('git commit -m a | cat', 'On branch main\nnothing to commit, working tree clean')).toEqual([])
+  expect(gitSteps('git push | tail', ' ! [rejected]  main -> main (fetch first)\nerror: failed to push some refs')).toEqual([])
+  expect(gitSteps('git push 2>&1 | tail -1', 'Everything up-to-date')).toEqual([])
 })
 
 test('findChecks lists every check in command order', () => {

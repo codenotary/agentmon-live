@@ -7,6 +7,7 @@ export const REEL_MS = 30_000
 const TRAVEL_MS = 700
 const MAX_STOPS = 24
 const MAX_HOLDS = 8
+const MAX_ENDS = 5
 
 export type Result = Check['result'] | 'denied' | 'empty' | 'stale'
 export type TestRun = { result: Result; ran?: number }
@@ -42,6 +43,19 @@ export function workOf({ tool, kind, files }: TraceCall): 'read' | 'edit' | 'she
   if (tool === 'Read' || (kind === 'read' && files)) return 'read'
   return tool === 'Bash' || kind === 'execute' ? 'shell' : undefined
 }
+
+// `mcp__plugin_playwright_playwright__browser_click`, or Kiro Crew's `@playwright/browser_click`: the server's own name and its tool.
+export function serverOf(tool: string): { name: string; tool: string } | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(tool) ?? /^@([^/]+)\/(.+)$/.exec(tool)
+  return m ? { name: m[1]!.replace(/^plugin_(?:.*_)?|^claude_ai_/, '').replaceAll('_', ' '), tool: m[2]! } : undefined
+}
+
+// As `category` in hooks/label.ts.
+export const isBrowser = (tool: string) => /^(mcp__|@)/.test(tool) && /playwright|browser|chrome/i.test(tool)
+
+const GIT_WORDS = { commit: 'git commit', push: 'git push', pr: 'gh pr create' }
+// A call keeps only the first git part of its command: the steps missing there are named after it.
+export const textOf = ({ what, git = [] }: TraceCall) => [what, ...new Set(git.map(step => GIT_WORDS[step]).filter(word => !what.includes(word)))].join(' … ')
 
 export const isFileWork = (call: TraceCall) => /^(read|edit)$/.test(workOf(call) ?? '')
 
@@ -116,7 +130,9 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   if (gate) events.push({ kind: 'gate', at: Math.min(gate.at, to), gate, result: gate.ok ? 'ok' : 'failed', critical: !gate.ok })
   if (!events.length) return
   events.sort((a, b) => a.at - b.at || Number(a.critical) - Number(b.critical))
-  return { from, to, bars, events, ...reelOf(from, to, bars, events) }
+  const isHere = (a: WebSnapshot['agents'][number]) => bars.some(b => b.call.id === a.callId || b.call.agentId === a.id)
+  const ends = s.agents.flatMap(a => (a.endedAt && a.endedAt < to && inside(a.endedAt) && isHere(a) ? [a.endedAt] : [])).sort((a, b) => a - b).slice(-MAX_ENDS)
+  return { from, to, bars, events, ...reelOf(from, to, bars, events, ends) }
 }
 
 export function stopsOf(bars: Bar[], positionOf: (at: number) => number, travel = TRAVEL_MS): Stop[] {
@@ -134,7 +150,7 @@ const spread = <T>(list: T[], room: number) => (room > 0 ? list.filter((_, i) =>
 // The calls that get time of their own: newest failures first, then each kind spread over the turn.
 function picked(bars: Bar[]): Bar[] {
   const isBad = (b: Bar) => b.result === 'failed' || b.result === 'denied'
-  const isKey = (b: Bar) => b.test !== undefined || editedBy(b).length > 0 || /^(edit|agent)$/.test(workOf(b.call) ?? '')
+  const isKey = (b: Bar) => b.test !== undefined || b.call.git !== undefined || editedBy(b).length > 0 || /^(edit|agent)$/.test(workOf(b.call) ?? '')
   const main = bars.filter(b => !b.call.agentId)
   const list = main.filter(isBad).slice(-MAX_HOLDS)
   for (const kind of [main.filter(b => !isBad(b) && isKey(b)), main.filter(b => !isBad(b) && !isKey(b)), bars.filter(b => b.call.agentId)]) list.push(...spread(kind, MAX_STOPS - list.length))
@@ -142,13 +158,15 @@ function picked(bars: Bar[]): Bar[] {
 }
 
 // Highlights: `source` and `clock` pair each recorded time with its place in a reel where waits shrink and failures hold.
-function reelOf(from: number, to: number, bars: Bar[], events: Moment[]) {
+function reelOf(from: number, to: number, bars: Bar[], events: Moment[], ends: number[]) {
   const steps = new Map<number, { lead: number; rest: number }>([[from, { lead: 0, rest: 600 }]])
   const step = (at: number, lead: number, rest: number) => {
     const old = steps.get(at)
     steps.set(at, { lead: Math.max(lead, old?.lead ?? 0), rest: Math.max(rest, old?.rest ?? 0) })
   }
   const visits = picked(bars)
+  // A subagent on its way back, then its card with the result.
+  for (const at of ends) step(at, 300, 700)
   for (const { call, end, knownAt, test } of visits) {
     step(call.at, TRAVEL_MS, 0)
     if (end <= call.at) continue
@@ -156,7 +174,7 @@ function reelOf(from: number, to: number, bars: Bar[], events: Moment[]) {
     const next = visits.find(v => !v.call.agentId && !call.agentId && v.call.at > call.at && v.call.at < knownAt)
     // Claude leaves for the next call before this one is over, so its time to be seen comes before that.
     if (next) step(next.call.at, run + TRAVEL_MS, 0)
-    step(knownAt, next ? 300 : run, test ? 1200 : 350)
+    step(knownAt, next ? 300 : run, test || call.git ? 1200 : 350)
   }
   const holds = new Set(events.filter(e => e.at < to && (e.critical || e.kind === 'gate')).slice(-MAX_HOLDS).map(e => e.at))
   for (const at of holds) step(at, 300, 0)

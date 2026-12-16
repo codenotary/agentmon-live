@@ -17,7 +17,7 @@ import { category, clean, labelOf, tallies } from './label'
 import { errSig } from './learn'
 import { benchCommand, isMemoryPath, learnCommand, memoryCommand, newPrompt, noteCall, noteCompact, noteGaps, queueMemoryCheck, saveTurn, startLearning } from './learning'
 import { notify } from './notify'
-import { brief, describe, dirAfter, failLine, findChecks, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
+import { brief, describe, dirAfter, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
 import { LANGUAGES } from './i18n'
 import type { Category } from './i18n'
 import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, spendAlert, TTL_MS } from './insights'
@@ -848,6 +848,7 @@ export const register: Register = on => {
       // A run sent to the background returns before it ends: its row stays running, so it backs no claim and covers no edit.
       const isBackground = Boolean((e as { run_in_background?: unknown }).run_in_background) || /(?<!&)&\s*$/.test(command)
       const isChain = new Set(found.map(f => f.kind)).size > 1
+      const gitDone = command && !failed && !isBackground ? gitSteps(command, output) : []
       const resultOf = (kind: CheckKind): Check['result'] =>
         r.deny !== undefined || isBackground ? 'unknown'
         : r.isError ? (kind !== lastKind ? 'unknown' : isChain && kind === 'test' && testCounts(output) ? outcomeOf(output, 'test') : 'failed')
@@ -925,7 +926,7 @@ export const register: Register = on => {
         update($, lastCall, () => ({ tool: e.tool, what, ...label, who, model, at })),
         update($, flow, all => [...all, ...tallies(e.tool, cat).map(c => ({ cat: c, at }))].slice(-300)),
         tab && update($, calls, all => all.map(c => (c.id === callId ? { ...c, result: failed ? t.failed : 'ok', error } : c))),
-        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}) } : c))),
+        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}), ...(gitDone.length > 0 ? { git: gitDone } : {}) } : c))),
         found.length > 0 && update($, checks, all => all.map(c => (isMine(c) ? { ...c, result: isBackground ? ('running' as const) : resultOf(c.kind), ...(c.kind === 'test' && counts ? counts : {}) } : c))),
         !failed && e.agentId === undefined && trackTasks($, e, r.result),
         !failed && sized && recordSize($, sized),

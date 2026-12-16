@@ -254,10 +254,14 @@ test('a call says whether it ran tests and how they ended, and a turn that was s
   await $.turn.start({ text: 'work', turnId: 'm1' } as never)
   for (const command of [long, 'git add -A && npm test', 'npm test | tail -3', 'npm run lint', 'echo "npm test"']) await $.tool.call({ tool: 'Bash', command })
   await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+  await $.tool.call({ tool: 'Bash', command: 'git add -A && git commit -m x && git push' })
+  await $.tool.call({ tool: 'Bash', command: 'git push', run_in_background: true })
   await clock.advance(600)
   await clock.settle()
-  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown'])
+  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown', undefined, undefined])
   expect(lastSnapshot(sent).trace?.[1]?.test?.ran).toBe(2)
+  // The row holds only the command's first git part, so what it did in git is said beside it; a push in the background is not over.
+  expect(lastSnapshot(sent).trace?.map(c => c.git).slice(-2)).toEqual([['commit', 'push'], undefined])
   await $.turn.complete({ ...end, turnId: 'm1' } as never)
   await clock.advance(1000)
   // The done gate sends it back: the same turn goes on, with no text of its own.
@@ -437,7 +441,7 @@ const FULL = {
     isPaneOpen: true,
     build: 'x',
     testReview: { files: [], dropped: [], isGreen: false },
-    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234', test: { result: 'unknown' as const, ran: 10_000 }, files: traceFiles(Array.from({ length: 50 }, (_, n) => `/w/src/some/folder/file-${n}.ts`), '/w') })),
+    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234', test: { result: 'unknown' as const, ran: 10_000 }, git: ['commit', 'push', 'pr'] as ('commit' | 'push' | 'pr')[], files: traceFiles(Array.from({ length: 50 }, (_, n) => `/w/src/some/folder/file-${n}.ts`), '/w') })),
     steps: [],
 }
 

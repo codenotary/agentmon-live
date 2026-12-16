@@ -331,6 +331,65 @@ test('a command that changed files is visited like an edit', () => {
   assert.ok(deskOf(calls).data.stops.some(s => s.bar.call.what === 'ls 31'))
 })
 
+test('commits pile up, a push takes the pile away, and a command that still runs or failed adds nothing', () => {
+  const { desk } = deskOf([
+    [1000, 100, 'Bash', 'git add -A', { git: ['commit'] }], [3000, 100, 'Bash', 'git add -A', { git: ['commit', 'commit'] }], [5000, 2000, 'Bash', 'git push', { git: ['push'] }],
+    [9000, 100, 'Bash', 'git add -A', { git: ['commit', 'push', 'pr'] }], [12000, 100, 'Bash', 'git commit', { isFailed: true }], [14000, 100, 'Bash', 'git push', { git: ['push'] }],
+  ])
+  assert.equal(desk(500).git, undefined)
+  assert.deepEqual([1100, 3100, 6900].map(ms => desk(ms).git), [1, 3, 3].map(pile => ({ pile, pushes: 0, pushed: 0, lot: 0, hasPr: false, isLeaving: false })))
+  assert.deepEqual(desk(7000).git, { pile: 0, pushes: 1, pushed: 3, lot: 3, hasPr: false, isLeaving: true })
+  assert.deepEqual([desk(9100).git, desk(12100).git], [true, false].map(isLeaving => ({ pile: 0, pushes: 2, pushed: 4, lot: 1, hasPr: true, isLeaving })))
+  // Commits of an earlier turn went out: the pile had none of them.
+  assert.deepEqual(desk(14100).git, { pile: 0, pushes: 3, pushed: 4, lot: 0, hasPr: true, isLeaving: true })
+})
+
+test('the screen names the git steps its cut command leaves out', () => {
+  const { desk } = deskOf([[1000, 100, 'Bash', 'git add -A', { git: ['commit', 'commit', 'push', 'pr'] }], [5000, 100, 'Bash', 'git push origin main', { git: ['push'] }]])
+  assert.deepEqual([desk(1100).screen.text, desk(5100).screen.text], ['git add -A … git commit … git push … gh pr create', 'git push origin main'])
+})
+
+test('Highlights visit a commit among many commands', () => {
+  const calls = Array.from({ length: 60 }, (_, i) => [1000 + i * 900, 100, 'Bash', 'ls ' + i, i === 31 ? { git: ['commit'] } : {}])
+  assert.ok(deskOf(calls).data.stops.some(s => s.bar.call.what === 'ls 31'))
+})
+
+test('a call to an MCP server names the server and its tool, and a browser keeps the last address', () => {
+  const pw = 'mcp__plugin_playwright_playwright__browser_'
+  const { desk } = deskOf([
+    [1000, 100, 'mcp__claude-artifacts__publish_files', 'claude-artifacts publish_files'], [3000, 100, pw + 'click', 'plugin_playwright_playwright browser_click Save'],
+    [5000, 100, pw + 'navigate', 'plugin_playwright_playwright browser_navigate https://example.com/a?b=1'], [7000, 100, pw + 'click', 'plugin_playwright_playwright browser_click Save'],
+    [9000, 100, 'mcp__claude_ai_Google_Drive__read_file', 'x'], [11000, 100, '@docs/search', 'x'], [13000, 100, 'Bash', 'ls'],
+  ])
+  assert.deepEqual([1050, 3050, 5050, 7050, 9050, 11050, 13050].map(ms => desk(ms).screen.server), [
+    { name: 'claude-artifacts', tool: 'publish_files' }, { name: 'playwright', tool: 'browser_click', url: '' },
+    { name: 'playwright', tool: 'browser_navigate', url: 'https://example.com/a?b=1' }, { name: 'playwright', tool: 'browser_click', url: 'https://example.com/a?b=1' },
+    { name: 'Google Drive', tool: 'read_file' }, { name: 'docs', tool: 'search' }, undefined,
+  ])
+  assert.equal(desk(3050).doing.tool, 'browser_click')
+  // The plug is in while Claude stands at the server, and only there.
+  assert.deepEqual([1050, 13050].map(ms => desk(ms).isPlugged), [true, false])
+})
+
+test('five subagents have a card each, and one that ended says how', () => {
+  const from = fixture().turns.at(-1).startedAt
+  const ends = [['done', 20000], ['error', 22000], ['cancelled', 24000], ['running'], ['done', 70000], ['running']]
+  const agents = ends.map(([status, end], i) => ({ id: `w${i}`, type: 'worker', callId: `c${i}`, status, ...(end ? { endedAt: from + end } : {}) }))
+  const { desk, data } = deskOf([
+    ...ends.map((_, i) => [1000 + i * 100, 50, 'Agent', 'worker']), ...ends.map((_, i) => [10000 + i * 100, 500, 'Bash', 'ls', { agentId: `w${i}` }]), ...ends.map((_, i) => [19000 + i * 10, 50, 'SubagentHandback', '', { agentId: `w${i}` }]), [26000, 100, 'Bash', 'ls'],
+  ], { agents })
+  assert.deepEqual([desk(19999).agents.length, desk(19999).agentCount, desk(19999).agentRows], [5, 6, 5])
+  // Handing the result back is no work of its own: the card keeps the call before it.
+  assert.deepEqual(desk(19999).agents.map(a => a.text), Array(5).fill('ls'))
+  assert.ok(desk(19999).agents.every(a => a.end === undefined))
+  assert.deepEqual(Object.fromEntries(desk(30000).agents.map(a => [a.id, a.end])), { w1: 'failed', w2: 'unknown', w3: undefined, w4: undefined, w5: undefined })
+  assert.equal(desk(21000).agents.find(a => a.id === 'w0')?.end ?? 'left for one that works', 'left for one that works')
+  // Highlights stop for an end, so the way back can be seen; one after the turn is not part of it.
+  const span = ms => clockMap(from + ms + 1500, data.source, data.clock) - clockMap(from + ms - 1, data.source, data.clock)
+  assert.ok([20000, 22000, 24000].every(ms => data.source.includes(from + ms) && span(ms) > 400))
+  assert.equal(data.source.includes(from + 70000), false)
+})
+
 test('turns count from 1, also while one is running', () => {
   const turns = [{ isLive: false }, { isLive: true }]
   assert.equal(turnNumber({ turnCount: 0, turns: [turns[1]] }, 0), 1)

@@ -209,9 +209,10 @@ export type Call = { id?: string; at: number; who: string; view: View; what: str
 
 // Every tool call of the session, for the web view's waterfall; `ms` once it reported back.
 // `to` is a SendMessage's recipient, as the call names it.
-// `test`: the call ran tests, and how they ended. `kind`: what a call of another agent did, whose tool names the page does not know.
+// `test`: the call ran tests, and how they ended. `git`: what it did in git, each once it is done. `kind`: what a call of another agent did, whose tool names the page does not know.
 // `files`: the file a call reads or edits, or the ones a shell command of the main session changed, from the session's folder; absent where nothing says.
-export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[]; test?: Pick<Check, 'result' | 'ran'>; kind?: 'read' | 'edit' | 'execute' }
+export type GitStep = 'commit' | 'push' | 'pr'
+export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[]; test?: Pick<Check, 'result' | 'ran'>; git?: GitStep[]; kind?: 'read' | 'edit' | 'execute' }
 
 export type CheckKind = 'test' | 'lint' | 'typecheck' | 'build'
 

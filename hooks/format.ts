@@ -1,4 +1,4 @@
-import type { CheckKind } from '../types'
+import type { CheckKind, GitStep } from '../types'
 import { cfg } from './state'
 
 // `git status`, `cd x && git push`, `git -C dir log`: the git part of a shell command, else undefined.
@@ -281,6 +281,18 @@ function partsOf(command: string): { blank: string; parts: { head: string; part:
     if (m[0] === '') break
   }
   return { blank, parts }
+}
+
+const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
+const GIT_REFUSED = /^\s*!\s*\[(?:remote )?rejected\]|^error: failed to push|^fatal: |^Everything up-to-date|nothing to commit|nothing added to commit|no changes added to commit/m
+
+// The commits, pushes and new pull requests of a command that ended well, in its order. Past a pipe its exit status says nothing, so git's own words decide.
+export function gitSteps(command: string, output: string): GitStep[] {
+  if (GIT_REFUSED.test(output)) return []
+  return partsOf(command).parts.flatMap(p => {
+    const m = GIT_STEP.exec(p.head)
+    return m ? [(m[1] ?? m[2]) as GitStep] : []
+  }).slice(0, 20)
 }
 
 // A pipe hides the check's own exit status unless pipefail is set, so success there is only `unknown`.

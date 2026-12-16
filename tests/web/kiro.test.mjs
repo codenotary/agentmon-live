@@ -362,6 +362,13 @@ test('a call whose approval was rejected ran nothing: no check, no edit', () => 
   assert.deepEqual(foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, ...both], NOW, text).snapshot.checks.map(c => c.result), ['unknown'])
 })
 
+test('a call says what it did in git, unless a pipe hides whether it worked or it failed', () => {
+  const fold = (what, failed) => foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, { type: 'tool/called', time: NOW - 90, data: { call_id: 'g', name: '', kind: 'execute' } },
+    { type: 'tool/completed', time: NOW - 80, data: { call_id: 'g', status: failed ? 'failed' : 'completed' } }], NOW, new Map([['g', { what }]])).snapshot.trace[0].git
+  assert.deepEqual(fold('git add -A && git commit -m x && git push'), ['commit', 'push'])
+  assert.deepEqual([fold('git push', true), fold('git push | tail -1'), fold('git status')], [undefined, undefined, undefined])
+})
+
 test('Kiro records RSpec, PHPUnit and Mix verification commands', () => {
   for (const command of ['rspec spec', 'bundle exec rspec', 'phpunit', 'vendor/bin/phpunit --filter WidgetTest', 'mix test test/widget_test.exs']) {
     assert.deepEqual(kiro.checksOf(command), [{ kind: 'test', part: command }])
@@ -377,6 +384,8 @@ test('the check patterns are the pane\'s, in hooks/format.ts', () => {
   assert.deepEqual(patterns('../../server/kiro.mjs'), patterns('../../hooks/format.ts'))
   const wrappers = /^const WRAPPERS = \/\^(.+)\/$/m.exec(readFileSync(join(HERE, '../../server/kiro.mjs'), 'utf8'))?.[1]
   assert.ok(wrappers && readFileSync(join(HERE, '../../hooks/format.ts'), 'utf8').includes(wrappers), 'the wrappers skipped before a command differ from hooks/format.ts')
+  const git = /^const GIT_STEP = .+$/m.exec(readFileSync(join(HERE, '../../server/kiro.mjs'), 'utf8'))?.[0]
+  assert.ok(git && readFileSync(join(HERE, '../../hooks/format.ts'), 'utf8').includes(`${git}\n`), 'the git steps differ from hooks/format.ts')
 })
 
 test("a chat's text is masked as the pane's, with the patterns of hooks/format.ts", () => {
