@@ -87,8 +87,9 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
     const observed = finished || (end === undefined && to === s.now)
     const result: Result = observed && call.isDenied ? 'denied' : observed && call.isFailed ? 'failed' : finished ? 'ok' : active.has(call.id) ? 'running' : 'unknown'
     const critical = result === 'denied' || result === 'failed'
-    // A session with an older mod names only its last test run, as a check.
-    const told = call.test ?? tests.find(t => t.at === call.at)
+    // A call recorded by an older mod does not say it: a check names the last run, and an earlier one ends with the same command.
+    const isSame = tests.some(t => t.command === call.what.split(/;|&&|\n/).at(-1)?.trim())
+    const told = call.test ?? tests.find(t => t.at === call.at) ?? (isSame ? { result } : undefined)
     const test = told && asTest(told.result === 'running' && result !== 'running' ? { result: 'unknown' } : told)
     events.push({ kind: 'start', at: call.at, call, isTest: test !== undefined, result: finished || active.has(call.id) ? 'running' : 'unknown', critical: false })
     // Without a duration even a known rejection has no precise finish time.

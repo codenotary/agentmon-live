@@ -192,8 +192,16 @@ test('a call says itself whether it ran tests and how they ended, whatever its t
   assert.deepEqual([1200, 3200, 5200, 7200, 9200].map(ms => desk(ms).test), [{ result: 'failed' }, { result: 'failed', ran: 3 }, { result: 'unknown' }, { result: 'empty', ran: 0 }, { result: 'empty', ran: 0 }])
   // A run in the background returned at once: the headline must not call it passed either.
   assert.deepEqual([3100, 5050].map(ms => frameAt(data, from + ms).event.result), ['failed', 'unknown'])
-  // A session with an older mod says it only in its last check.
-  assert.deepEqual(deskOf([[1000, 100, 'Bash', 'npm test']], { checks: [{ at: 1000, command: 'npm test', result: 'ok', ran: 4 }] }).desk(5000).test, { result: 'ok', ran: 4 })
+})
+
+test('a call of an older mod counts as the test only when the test comes last, so its exit status is the one read', () => {
+  const checks = [{ at: 30000, command: 'npm test', result: 'ok', ran: 4 }]
+  const { desk, data } = deskOf([
+    [1000, 100, 'Bash', 'cd web && npm test', { isFailed: true }], [2000, 100, 'Bash', 'npm test; echo done', { isFailed: true }], [3000, 100, 'Bash', 'npm test | tail -3'],
+    [4000, 100, 'Bash', 'git commit -m "fix npm test"'], [5000, 100, 'Bash', 'npm test', { test: { result: 'unknown' } }], [30000, 100, 'Bash', 'make all'],
+  ], { checks })
+  assert.deepEqual(data.bars.map(b => b.test?.result), ['failed', undefined, undefined, undefined, 'unknown', 'ok'])
+  assert.deepEqual([desk(1200).test, desk(31000).test], [{ result: 'failed' }, { result: 'ok', ran: 4 }])
 })
 
 test('a test run has no result before it is over, in the headline as on the lamp', () => {
