@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
 import { deskAt } from '../../web/src/desk.ts'
-import { canReplay, clockMap, frameAt, isRetry, replayOf, stopsOf } from '../../web/src/replay.ts'
+import { canReplay, clockMap, frameAt, isRetry, replayOf, stopsOf, turnNumber } from '../../web/src/replay.ts'
 
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/snapshot.json', import.meta.url)))
 
@@ -240,4 +240,11 @@ test('a long call is seen before Claude leaves it, though the next one starts be
 test('a call that never reported back does not read as running', () => {
   const { desk } = deskOf([[1000, undefined, 'Bash', 'sleep 5'], [9000, 100, 'Bash', 'date']])
   assert.equal(desk(4000).screen.result, 'unknown')
+})
+
+test('turns count from 1, also while one is running', () => {
+  const turns = [{ isLive: false }, { isLive: true }]
+  assert.equal(turnNumber({ turnCount: 0, turns: [turns[1]] }, 0), 1)
+  assert.equal(turnNumber({ turnCount: 1, turns }, 1), 2)
+  assert.equal(turnNumber({ turnCount: 5, turns: [turns[0]] }, 0), 5)
 })

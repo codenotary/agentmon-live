@@ -5,7 +5,7 @@ import { memo, useEffect, useMemo, useState } from 'react'
 import type { WebSnapshot } from '../../../types/index'
 import { agentNames, callText, callTime, dur, time, whoOf } from '../format.ts'
 import { labelsOf } from '../labels.ts'
-import { canReplay, clockMap, EDITS, frameAt, isRetry, replayOf, stopsOf, type Moment, type ReplayData, type Result } from '../replay.ts'
+import { canReplay, clockMap, EDITS, frameAt, isRetry, replayOf, stopsOf, turnNumber, type Moment, type ReplayData, type Result } from '../replay.ts'
 import { replayLabels } from '../replayLabels.ts'
 import { set } from '../store.ts'
 import { STARTS_AGENT, xOf } from '../waterfall.ts'
@@ -32,7 +32,7 @@ function Player({ s, data, turn, turns, choose }: { s: WebSnapshot; data: Replay
   const [speed, rate] = useState(1)
   const limit = short ? duration : to - from
   const at = short ? clockMap(position, clock, source) : from + position
-  const number = (i: number) => s.turnCount - s.turns.length + i + 1
+  const number = (i: number) => turnNumber(s, i)
   function changeMode(next: boolean) {
     if (next === short) return
     setPosition(next ? clockMap(at, source, clock) : at - from)

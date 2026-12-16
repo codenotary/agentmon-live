@@ -42,6 +42,9 @@ export function canReplay(s: WebSnapshot, index?: number): boolean {
   return Boolean(s.trace?.some(inside) || s.checks?.some(inside) || span.gate)
 }
 
+// turnCount counts finished turns; the ring also holds the running one.
+export const turnNumber = (s: WebSnapshot, i: number) => s.turnCount - s.turns.filter(t => !t.isLive).length + i + 1
+
 // The timestamps belong to the producer. Never extend an unfinished call to browser time.
 export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   const span = windowOf(s, index)
