@@ -368,7 +368,7 @@ test('a call to an MCP server names the server and its tool, and a browser keeps
   ])
   assert.equal(desk(3050).doing.tool, 'browser_click')
   // The plug is in while Claude stands at the server, and only there.
-  assert.deepEqual([1050, 13050].map(ms => desk(ms).isPlugged), [true, false])
+  assert.deepEqual([1050, 3050, 13050].map(ms => desk(ms).isPlugged), [true, true, false])
 })
 
 test('a closed browser leaves the screen, and one that did not close stays', () => {

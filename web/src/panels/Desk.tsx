@@ -67,8 +67,8 @@ export function Desk({ s, data, stops, at, position, positionOf, speed, l, t, st
       </pre>}
       {isWeb && <b key={screen!.call.id} className="desk-action"><ActionIcon size={34} /></b>}
     </div>
-    {screen?.server && !isWeb && <div className="desk-socket" />}
-    {d.isPlugged && !isWeb && <div key={screen!.call.id} className="desk-plug" data-tone={screen!.result} />}
+    {screen?.server && <div className="desk-socket" />}
+    {d.isPlugged && <div key={screen!.call.id} className="desk-plug" data-tone={screen!.result} />}
     {git && <div className="desk-git">
       {papers(git.pile)}
       {git.isLeaving && <div key={git.pushes} className="desk-leaving">{papers(git.lot)}</div>}
