@@ -204,7 +204,12 @@ test('/agentmon clear empties what the page draws from', async ($, on) => {
 async function shellSession($: Parameters<TestBody>[0], on: On, git: Record<string, string | undefined>, written: Record<string, number>) {
   withOptions(on, {})
   const clock = mock.clock(on)
-  engine(on, undefined, undefined, undefined, argv => git[argv.find(a => /^(status|log|--show-prefix)$/.test(a)) ?? ''])
+  const asked: string[] = []
+  engine(on, undefined, undefined, undefined, argv => {
+    const verb = argv.find(a => /^(config|status|log|--show-prefix)$/.test(a)) ?? ''
+    asked.push(verb)
+    return verb === 'config' ? (git.config ?? 'core.bare\0remote.origin.url\0branch.feat/x.merge\0') : git[verb]
+  })
   const sent = posts(on)
   let startedAt = 0
   on('fs.stat', (_, e) => {
@@ -228,7 +233,7 @@ async function shellSession($: Parameters<TestBody>[0], on: On, git: Record<stri
     await clock.settle()
     return last().trace?.at(-1)?.files
   }
-  return { call, last }
+  return { call, last, asked }
 }
 
 test('a command names the files written while it ran: committed, new and documents too', async ($, on) => {
@@ -250,6 +255,20 @@ test('a file call names its file in full', async ($, on) => {
   const deep = `${'deep/'.repeat(30)}c.ts`
   expect(await call({ tool: 'Read', file_path: `/w/${deep}` })).toEqual([deep])
   expect(await call({ tool: 'Edit', file_path: '/elsewhere/d.ts', old_string: 'a', new_string: 'b' })).toEqual(['/elsewhere/d.ts'])
+})
+
+test('a repo whose own config could have git run a program is not looked into', async ($, on) => {
+  const git: Record<string, string | undefined> = { status: ' M a.ts\0', log: '', '--show-prefix': '\n' }
+  const { call, asked } = await shellSession($, on, git, { '/w/a.ts': 50 })
+  // The mod's own look at the session's folder, as the turn starts.
+  asked.length = 0
+  for (const key of ['core.fsmonitor', 'filter.x.clean', 'gpg.program', 'lfs.extension.x.clean', 'include.path', 'remote.origin.promisor', 'extensions.worktreeconfig', 'branch.x\nfilter.x.clean', 'something.new']) {
+    git.config = `core.bare\0${key}\0`
+    expect(await call({ tool: 'Bash', command: 'cd /downloads/repo && ls' })).toBeUndefined()
+  }
+  expect(asked).not.toContain('status')
+  git.config = undefined
+  expect(await call({ tool: 'Bash', command: 'ls' })).toEqual(['a.ts'])
 })
 
 test('a command names no files where git cannot say', async ($, on) => {

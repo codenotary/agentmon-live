@@ -68,15 +68,19 @@ export async function workState($: EngineInterface, cwd: string): Promise<WorkSt
 export const isWorkChanged = (a: WorkState | undefined, b: WorkState | undefined): b is WorkState => a !== undefined && b !== undefined && a.head === b.head && a.text !== b.text
 
 const MAX_DIRTY = 500
+// A repo's own config can name programs that `git status` and `git log` run (a filter, fsmonitor, gpg), and a command may have entered a downloaded one: these keys name none.
+const PLAIN_CONFIG = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|hookspath)|remote\..+\.(url|pushurl|fetch|push|tagopt|prune|gh-resolved)|(branch|user)\..+|lfs\.(repositoryformatversion|.+\.(access|locksverify))|submodule\..+\.(url|active)|commit\.gpgsign|(pull|rebase|push|init)\.\w+)$/i
 
 // The files in `cwd`'s repo written between two times, first written first: a shell command's, among what git lists as changed or committed since.
-// Undefined when git cannot say, like `workState`.
+// Undefined when git cannot say or is not safe to ask.
 // shortcut: a deleted or ignored file and a copy that keeps its old time are not seen, and commands that ran at once share their files; upgrade when that misleads.
 export async function shellChanges($: EngineInterface, cwd: string, from: number, to: number): Promise<string[] | undefined> {
   const run = (args: string[]) => $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 3000 })
+  const config = await run(['config', '--local', '--list', '--name-only', '-z'])
+  if (config.exitCode !== 0 || config.isStdoutTruncated || !config.stdout.split('\0').every(key => !key || PLAIN_CONFIG.test(key))) return undefined
   const [prefix, status, log] = await Promise.all([
     run(['rev-parse', '--show-prefix']),
-    run(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']),
+    run(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all']),
     run(['log', `--since=${Math.floor(from / 1000)}`, '-z', '--name-only', '--format=']),
   ])
   const root = repoRoot(cwd, prefix.stdout.trim())
