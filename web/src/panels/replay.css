@@ -41,7 +41,7 @@
 .desk-agent > i { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; color: #171e34; background: #b5a0ff; }
 .desk-agent > i[data-new=true] { animation: desk-split .6s ease-out; }
 .desk-agent:has(> i[data-new=true]) { overflow: visible; }
-.desk-agent[data-live=true] > i svg, .desk-claude[data-live=true] > i svg { animation: desk-turn 3s linear infinite; }
+.desk-agent[data-live=true] > i svg, .desk-claude[data-live=true] > i svg { animation: desk-nod 1.1s ease-in-out infinite; }
 .desk-screen { top: 0; left: 56%; width: 44%; height: 206px; overflow: hidden; border: 1px solid var(--beat, #38405a); border-radius: 12px; background: #080d1d; }
 .desk-screen[data-tone=ok] { border-color: #38405a; }
 .desk-screen[data-tone=failed] { box-shadow: 0 0 18px -2px var(--beat); animation: desk-shake .42s; }
@@ -66,7 +66,7 @@
 @keyframes desk-in { from { opacity: 0; transform: translateX(-20px); } }
 @keyframes desk-pop { 50% { transform: scale(1.4); } }
 @keyframes desk-split { from { transform: translateX(22vw); } }
-@keyframes desk-turn { to { transform: rotate(360deg); } }
+@keyframes desk-nod { 0%, 100% { transform: rotate(-7deg); } 50% { transform: translateY(-2px) rotate(7deg); } }
 @keyframes desk-shake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
 @keyframes desk-stamp { from { opacity: 0; transform: rotate(-3deg) scale(1.9); } }
 @keyframes desk-ring { from { box-shadow: 0 8px 24px #0007, 0 0 0 0 #f5930099; } to { box-shadow: 0 8px 24px #0007, 0 0 0 16px #f5930000; } }

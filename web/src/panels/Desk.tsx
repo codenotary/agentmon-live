@@ -1,4 +1,4 @@
-import { Asterisk, FileText, SquareTerminal } from 'lucide-react'
+import { Bot, FileText, SquareTerminal } from 'lucide-react'
 import type { CSSProperties } from 'react'
 
 import type { WebSnapshot } from '../../../types/index'
@@ -38,7 +38,7 @@ export function Desk({ s, data, stops, at, position, speed, l, t, state }: {
     </div>)}
     {d.hasAgents && <div className="desk-head" style={{ top: AGENT_TOP - 22 }}>{p.subagents}{d.agentCount > 0 && ` · ${d.agentCount}`}</div>}
     {d.agents.map((a, i) => <div key={a.id} className="desk-card desk-agent" data-live={a.since !== undefined} style={{ top: AGENT_TOP + i * AGENT_ROW }}>
-      <i data-new={a.isNew}><Asterisk size={20} /></i>
+      <i data-new={a.isNew}><Bot size={20} /></i>
       <div><b>{names.get(a.id)?.short ?? a.id}</b><span>{a.text}</span>
         <small>{a.calls > 0 && countWord(a.calls, p)}{a.since !== undefined && ` · ${l.result.running ?? 'running'} ${dur(at - a.since)}`}</small></div>
     </div>)}
@@ -59,7 +59,7 @@ export function Desk({ s, data, stops, at, position, speed, l, t, state }: {
       {gate ? <div><strong>{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</strong>{gate.score !== undefined && <span>{p.attention} {gate.score}/100</span>}</div> : <span>{t.noGate}</span>}
     </div>
     <div className="desk-claude" data-live={d.doing !== undefined} style={spotOf(d.place)}>
-      <i><Asterisk size={42} /></i>
+      <i><Bot size={36} /></i>
       <b>{d.doing ? d.doing.tool : d.passed > 0 ? countWord(d.passed, p) : t.idle}</b><span>{d.doing ? callTime(d.doing.for) : dur(d.idle)}</span>
     </div>
   </div>
