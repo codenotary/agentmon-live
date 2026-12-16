@@ -1,8 +1,19 @@
 import type { Check, TraceCall, WebSnapshot } from '../../types/index'
 
-type Result = Check['result'] | 'denied' | 'empty' | 'stale'
+import { STARTS_AGENT } from './waterfall.ts'
+
+export const EDITS = /^(Edit|Write|MultiEdit|NotebookEdit)$/
+export const REEL_MS = 30_000
+const TRAVEL_MS = 700
+const MAX_STOPS = 24
+const MAX_HOLDS = 8
+
+export type Result = Check['result'] | 'denied' | 'empty' | 'stale'
+export type Bar = { call: TraceCall; end: number; result: Result; knownAt: number; isTest: boolean }
+// A call Claude goes to on the desk, in play time: when it sets off and when it gets there.
+export type Stop = { bar: Bar; leave: number; arrive: number }
 export type Moment = { at: number; result: Result; critical: boolean } & (
-  | { kind: 'start' | 'finish'; call: TraceCall }
+  | { kind: 'start' | 'finish'; call: TraceCall; isTest: boolean }
   | { kind: 'check'; check: Check }
   | { kind: 'gate'; gate: NonNullable<WebSnapshot['gate']> }
 )
@@ -39,16 +50,19 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   const calls = [...new Map((s.trace ?? []).filter(c => inside(c.at)).map(c => [c.id, c])).values()]
   const active = new Set(to === s.now ? s.active.map(a => a.id) : [])
   const events: Moment[] = []
-  const bars = calls.map(call => {
+  const tests = s.checks.filter(c => c.kind === 'test')
+  const bars = calls.map((call): Bar => {
+    // The snapshot keeps only a check's last run. An earlier one ends with the same command, so the exit status is the test's.
+    const isTest = tests.some(t => t.at === call.at || t.command === call.what.split(/;|&&|\n/).at(-1)?.trim())
     const end = call.ms === undefined || call.ms < 0 ? undefined : call.at + call.ms
     const finished = end !== undefined && inside(end)
     const observed = finished || (end === undefined && to === s.now)
     const result: Result = observed && call.isDenied ? 'denied' : observed && call.isFailed ? 'failed' : finished ? 'ok' : active.has(call.id) ? 'running' : 'unknown'
     const critical = result === 'denied' || result === 'failed'
-    events.push({ kind: 'start', at: call.at, call, result: finished || active.has(call.id) ? 'running' : 'unknown', critical: false })
+    events.push({ kind: 'start', at: call.at, call, isTest, result: finished || active.has(call.id) ? 'running' : 'unknown', critical: false })
     // Without a duration even a known rejection has no precise finish time.
-    if (finished || critical) events.push({ kind: 'finish', at: finished ? end : to, call, result, critical })
-    return { call, end: finished ? end : active.has(call.id) ? to : call.at, result, knownAt: finished ? end : to }
+    if (finished || critical) events.push({ kind: 'finish', at: finished ? end : to, call, isTest, result, critical })
+    return { call, end: finished ? end : active.has(call.id) ? to : call.at, result, knownAt: finished ? end : to, isTest }
   })
   for (const check of s.checks) {
     if (!inside(check.at)) continue
@@ -64,36 +78,73 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   if (gate) events.push({ kind: 'gate', at: Math.min(gate.at, to), gate, result: gate.ok ? 'ok' : 'failed', critical: !gate.ok })
   if (!events.length) return
   events.sort((a, b) => a.at - b.at || Number(a.critical) - Number(b.critical))
-  // Give each selected beat a readable interval, including the final outcome.
-  // The full event list and the time axis always retain the original timestamps.
-  const important = events.filter(e => e.critical || e.kind === 'gate')
-  const starts = events.filter((e): e is Moment & { kind: 'start' } => e.kind === 'start')
-  const anchors = new Set([from, to])
-  for (const e of [...important.reverse(), ...starts.slice(-1), ...starts.filter(e => e.call.agentId || /^(Edit|Write|Agent|Task)$/.test(e.call.tool)), ...events]) {
-    if (anchors.size >= 10) break
-    anchors.add(e.at)
+  return { from, to, bars, events, ...reelOf(from, to, bars, events) }
+}
+
+export function stopsOf(bars: Bar[], positionOf: (at: number) => number, travel = TRAVEL_MS): Stop[] {
+  let last = 0
+  return bars.filter(b => !b.call.agentId).sort((a, b) => a.call.at - b.call.at).map(bar => {
+    const arrive = positionOf(bar.call.at)
+    const leave = Math.max(last, arrive - travel)
+    last = arrive
+    return { bar, leave, arrive }
+  })
+}
+
+const spread = <T>(list: T[], room: number) => (room > 0 ? list.filter((_, i) => i % Math.ceil(list.length / room) === 0) : [])
+
+// The calls that get time of their own: newest failures first, then each kind spread over the turn.
+function picked(bars: Bar[]): Bar[] {
+  const isBad = (b: Bar) => b.result === 'failed' || b.result === 'denied'
+  const isKey = (b: Bar) => b.isTest || EDITS.test(b.call.tool) || STARTS_AGENT.test(b.call.tool)
+  const main = bars.filter(b => !b.call.agentId)
+  const list = main.filter(isBad).slice(-MAX_HOLDS)
+  for (const kind of [main.filter(b => !isBad(b) && isKey(b)), main.filter(b => !isBad(b) && !isKey(b)), bars.filter(b => b.call.agentId)]) list.push(...spread(kind, MAX_STOPS - list.length))
+  return list.sort((a, b) => a.call.at - b.call.at)
+}
+
+// Highlights: `source` and `clock` pair each recorded time with its place in a reel where waits shrink and failures hold.
+function reelOf(from: number, to: number, bars: Bar[], events: Moment[]) {
+  const steps = new Map<number, { lead: number; rest: number }>([[from, { lead: 0, rest: 600 }]])
+  const step = (at: number, lead: number, rest: number) => {
+    const old = steps.get(at)
+    steps.set(at, { lead: Math.max(lead, old?.lead ?? 0), rest: Math.max(rest, old?.rest ?? 0) })
   }
-  const beats = [...anchors].sort((a, b) => a - b)
-  const hold = new Set(important.map(e => e.at).filter(at => anchors.has(at) && at < to))
-  const duration = Math.min(30000, Math.max(to - from, hold.size * 2000))
-  const dwell = Math.min(1800, duration * 0.75 / Math.max(1, hold.size))
-  const travel = (duration - dwell * hold.size) / (beats.length - 1)
+  const visits = picked(bars)
+  for (const { call, end, knownAt, isTest } of visits) {
+    step(call.at, TRAVEL_MS, 0)
+    if (end <= call.at) continue
+    const run = EDITS.test(call.tool) ? 800 : 1000 + Math.min(1400, (end - call.at) / 12)
+    const next = visits.find(v => !v.call.agentId && !call.agentId && v.call.at > call.at && v.call.at < knownAt)
+    // Claude leaves for the next call before this one is over, so its time to be seen comes before that.
+    if (next) step(next.call.at, run + TRAVEL_MS, 0)
+    step(knownAt, next ? 300 : run, isTest ? 1200 : 350)
+  }
+  const holds = new Set(events.filter(e => e.at < to && (e.critical || e.kind === 'gate')).slice(-MAX_HOLDS).map(e => e.at))
+  for (const at of holds) step(at, 300, 0)
+  step(to, 1500, 0)
+  const dwell = Math.min(1800, REEL_MS * 0.6 / Math.max(1, holds.size))
+  const points = [...steps].sort(([a], [b]) => a - b)
+  const moving = points.reduce((sum, [at, { lead, rest }]) => sum + lead + (holds.has(at) || at === to ? 0 : rest), 0)
+  const scale = Math.min(1, (REEL_MS - dwell * holds.size) / moving)
+  const duration = Math.min(REEL_MS, moving * scale + dwell * holds.size)
   const source: number[] = []
   const clock: number[] = []
   let elapsed = 0
-  for (const at of beats) {
+  for (const [at, { lead, rest }] of points) {
+    elapsed += at === from ? 0 : lead * scale
     source.push(at)
     clock.push(elapsed)
-    // Freeze source time for selected setbacks, even if the next call starts 1 ms later.
-    if (hold.has(at)) {
-      elapsed += dwell
+    // Freeze source time here, even if the next call starts 1 ms later.
+    const hold = holds.has(at) ? dwell : at === to ? 0 : rest * scale
+    if (hold > 0) {
+      elapsed += hold
       source.push(at)
       clock.push(elapsed)
     }
-    elapsed += travel
   }
   clock[clock.length - 1] = duration
-  return { from, to, bars, events, source, clock, duration }
+  return { source, clock, duration, stops: stopsOf(visits, at => clockMap(at, source, clock), TRAVEL_MS * scale) }
 }
 
 export type ReplayData = NonNullable<ReturnType<typeof replayOf>>
@@ -104,7 +155,7 @@ export function frameAt(data: ReplayData, at: number) {
   for (const b of data.bars) {
     if (b.call.at <= at) started++
     if (b.knownAt > at) continue
-    if (b.result === 'ok' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(b.call.tool)) edits++
+    if (b.result === 'ok' && EDITS.test(b.call.tool)) edits++
     if (b.result === 'failed' || b.result === 'denied') failures++
   }
   return { index, event: data.events[index], started, edits, failures }

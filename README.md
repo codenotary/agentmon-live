@@ -205,7 +205,7 @@ The waterfall shows every call in that time, nested under the agent that made it
 
 ![Turn waterfall, Events, Running now and where each turn went](docs/web/overview.png)
 
-Open **Replay** in the top bar or command palette. Pick a turn and watch up to 30 seconds of highlights. Follow a failed call through the gate decision and retry, or scrub the original timeline to inspect the evidence. Replay uses a partial snapshot in your browser.
+Open **Replay** in the top bar or command palette. Pick a turn and watch up to 30 seconds of highlights: Claude moves between the files it opens, the commands it runs and the subagents it starts, with the test result and the done gate beside them. Follow a failed call through the gate decision and retry, or scrub the original timeline to inspect the evidence. Replay uses a partial snapshot in your browser.
 
 ### Tool calls
 

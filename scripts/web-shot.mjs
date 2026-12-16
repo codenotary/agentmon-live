@@ -23,7 +23,12 @@ const shots = [
   ['phone', 'dark', 390],
   ['narrow', 'dark', 620],
   ['palette', 'dark', 1440, page => page.keyboard.press('Control+k')],
-  ['replay', 'dark', 1024, page => page.getByTestId('replay-toggle').click()],
+  ['replay', 'dark', 1024, async page => {
+    await page.getByTestId('replay-toggle').click()
+    const desk = page.locator('.replay .desk')
+    await desk.waitFor()
+    for (const text of ['web.ts', 'Run the server tests', 'npm test', 'Done gate sent it back']) if (!(await desk.innerText()).includes(text)) problems.push(`replay: the scene lacks ${text}`)
+  }],
   ['replay-phone', 'light', 390, async page => {
     await page.keyboard.press('Control+k')
     await page.getByRole('option', { name: 'Replay' }).click()

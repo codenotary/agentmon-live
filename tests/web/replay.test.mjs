@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { canReplay, clockMap, frameAt, isRetry, replayOf } from '../../web/src/replay.ts'
+import { deskAt } from '../../web/src/desk.ts'
+import { canReplay, clockMap, frameAt, isRetry, replayOf, stopsOf } from '../../web/src/replay.ts'
 
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/snapshot.json', import.meta.url)))
 
@@ -143,4 +144,100 @@ test('retry and counters follow the observed calls and their owner', () => {
   assert.equal(isRetry(d.events, { ...last.event, call: { ...last.event.call, agentId: 'other' } }), false)
   assert.equal(frameAt(d, d.from + 11000).edits, 0)
   assert.equal(frameAt(d, d.from + 44000).failures, 0)
+})
+
+// A turn of the main session alone: each call is [start, duration, tool, what, more fields].
+function deskOf(calls, { checks = [], agents = [], gate = null, wall = 60000 } = {}) {
+  const s = fixture()
+  const from = s.turns.at(-1).startedAt
+  Object.assign(s, { now: from + wall, active: [], agents, gate, checks: checks.map(c => ({ kind: 'test', who: 'main session', ...c, at: from + c.at })), files: { read: [], edited: [], editedAt: 0 } })
+  s.trace = calls.map(([at, ms, tool, what, more], i) => ({ id: `c${i}`, at: from + at, ms, tool, what, who: 'main session', ...more }))
+  const data = replayOf(s)
+  const desk = ms => deskAt(data, data.stops, agents, from + ms, clockMap(from + ms, data.source, data.clock))
+  return { data, from, desk }
+}
+
+test('the desk follows a failing test, its fix, the pass and a later edit', () => {
+  const run = 'date; node --test total.test.mjs'
+  const { desk } = deskOf([
+    [8000, 190, 'Write', '/p/total.mjs'], [11000, 200, 'Bash', run, { isFailed: true, error: 'not ok 1' }],
+    [13500, 170, 'Edit', '/p/total.mjs'], [15300, 180, 'Bash', run], [18000, 200, 'Edit', '/p/total.mjs'], [43000, 30, 'Read', '/p/shot.png'],
+  ], { checks: [{ at: 15300, command: 'node --test total.test.mjs', result: 'ok', ran: 2 }] })
+  assert.deepEqual(desk(0).place, { kind: 'home' })
+  assert.equal(desk(0).test, undefined)
+  assert.deepEqual(desk(8050).files, [{ path: '/p/total.mjs', edits: 0, isRead: false, isLive: true }])
+  assert.deepEqual([desk(11100).test, desk(11100).place, desk(11100).screen.result], [{ result: 'running' }, { kind: 'screen' }, 'running'])
+  assert.deepEqual([desk(11200).test, desk(11200).screen.result, desk(11200).screen.call.error], [{ result: 'failed' }, 'failed', 'not ok 1'])
+  assert.deepEqual(desk(13670).place, { kind: 'file', row: 0 })
+  assert.deepEqual(desk(15400).test, { result: 'running' })
+  assert.deepEqual(desk(15480).test, { result: 'ok', ran: 2 })
+  const end = desk(60000)
+  assert.deepEqual(end.files.map(f => [f.path, f.edits, f.isRead]), [['/p/total.mjs', 3, false], ['/p/shot.png', 0, true]])
+  assert.deepEqual([end.place, end.doing], [{ kind: 'home' }, undefined])
+})
+
+test('a command counts as the test only when the test comes last, so its exit status is the one read', () => {
+  const checks = [{ at: 30000, command: 'npm test', result: 'ok', ran: 4 }]
+  const { data } = deskOf([
+    [1000, 100, 'Bash', 'cd web && npm test'], [2000, 100, 'Bash', 'npm test; echo done', { isFailed: true }], [3000, 100, 'Bash', 'npm test | tail -3'],
+    [4000, 100, 'Bash', 'git commit -m "fix npm test"'], [30000, 100, 'Bash', 'make all'],
+  ], { checks })
+  assert.deepEqual(data.bars.map(b => b.isTest), [true, false, false, false, true])
+})
+
+test('a sixth file takes the place of the one left alone longest and moves no other card', () => {
+  const { desk } = deskOf(['a', 'b', 'c', 'd', 'e', 'a', 'f'].map((f, i) => [1000 * (i + 1), 100, 'Read', f]))
+  assert.deepEqual(desk(6100).files.map(f => f.path), ['a', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(desk(7100).files.map(f => f.path), ['a', 'f', 'c', 'd', 'e'])
+  assert.deepEqual([desk(7100).place, desk(7100).fileCount], [{ kind: 'file', row: 1 }, 6])
+})
+
+test('a subagent appears when its call starts and works on its own card', () => {
+  const agents = [{ id: 'w1', type: 'general-purpose', task: 'Watch the rollout', callId: 'c1' }]
+  const { desk } = deskOf([
+    [5000, 300, 'Bash', 'git status'], [20000, 1700, 'Agent', 'watcher'], [22000, 100, 'Bash', 'date'],
+    [27000, 4000, 'Bash', 'git ls-remote', { who: 'general-purpose', agentId: 'w1', label: 'Check the release' }],
+  ], { agents })
+  assert.deepEqual(desk(19000).agents, [])
+  const born = desk(21000)
+  assert.deepEqual([born.place, born.agents[0].id, born.agents[0].text, born.agents[0].isNew], [{ kind: 'agent', row: 0 }, 'w1', 'general-purpose', true])
+  assert.equal(desk(28000).agents[0].since - desk(28000).agents[0].seenAt, 7000)
+  assert.deepEqual([desk(40000).agents[0].calls, desk(40000).agents[0].text, desk(40000).agents[0].since], [1, 'Check the release', undefined])
+  assert.equal(desk(28000).screen.call.what, 'date')
+})
+
+test('a 500-call reel visits 24 calls in order, every failure among them', () => {
+  const { data } = deskOf(Array.from({ length: 500 }, (_, i) => [i * 100, 90, 'Bash', `echo ${i}`, i === 260 ? { isFailed: true } : {}]))
+  assert.equal(data.duration, 30000)
+  assert.ok(data.stops.length <= 24 && data.stops.length > 12)
+  assert.ok(data.stops.some(s => s.bar.result === 'failed'))
+  assert.ok(data.stops.every((s, i, all) => s.leave <= s.arrive && (i === 0 || s.leave >= all[i - 1].arrive)))
+})
+
+test('a turn with more edits than visits is shown from its start, and the calls passed by are counted', () => {
+  const { data, from, desk } = deskOf(Array.from({ length: 400 }, (_, i) => [i * 100, 90, i % 2 ? 'Edit' : 'Read', `/p/${i % 9}.ts`]))
+  assert.ok(data.stops[0].bar.call.at - from < 2000)
+  assert.ok(data.stops.at(-1).bar.call.at - from > 35000)
+  const [first, second] = data.stops.map(s => s.bar)
+  assert.equal(desk(second.call.at - from - 1).passed, (second.call.at - first.call.at) / 100 - 1)
+})
+
+test('real time visits every call of the main session and none of a subagent', () => {
+  const data = replayOf(fixture())
+  const stops = stopsOf(data.bars, at => at - data.from)
+  assert.deepEqual(stops.map(s => s.bar.call.id), data.bars.filter(b => !b.call.agentId).map(b => b.call.id))
+  assert.deepEqual(stops.slice(0, 2).map(s => [s.leave, s.arrive]), [[1300, 2000], [5300, 6000]])
+})
+
+test('a long call is seen before Claude leaves it, though the next one starts before it reports back', () => {
+  const { data, from } = deskOf([[1000, 200, 'Bash', 'ls'], [2000, 40000, 'Bash', 'gh run watch'], [41992, 100, 'Bash', 'date']])
+  const [, long, last] = data.stops
+  const place = at => clockMap(from + at, data.source, data.clock)
+  assert.ok(last.leave - long.arrive >= 1500, 'Claude leaves at once')
+  assert.ok(place(42000) - last.arrive <= 400, 'the long call stays open behind the next one')
+})
+
+test('a call that never reported back does not read as running', () => {
+  const { desk } = deskOf([[1000, undefined, 'Bash', 'sleep 5'], [9000, 100, 'Bash', 'date']])
+  assert.equal(desk(4000).screen.result, 'unknown')
 })
