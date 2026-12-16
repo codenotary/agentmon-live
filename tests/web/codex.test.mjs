@@ -70,6 +70,18 @@ test('files, tokens, context and limits come from what Codex reports', () => {
   assert.ok(Math.abs(usd - (400 * 2 + 600 * 0.1 + 50 * 10) / 1e6) < 1e-12, String(usd))
 })
 
+test('a folder that was searched or listed is no file that was read', () => {
+  const stamp = sec => new Date(Date.parse('2026-11-10T10:00:00Z') + sec * 1000).toISOString()
+  const ran = (id, command, parsed_cmd) => [
+    { timestamp: stamp(91), type: 'response_item', payload: { type: 'custom_tool_call', call_id: id, name: 'exec', input: 'x' } },
+    { timestamp: stamp(92), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', command], cwd: '/w', parsed_cmd, status: 'completed', exit_code: 0 } } },
+    { timestamp: stamp(93), type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: id, output: 'ok' } },
+  ]
+  const more = [{ timestamp: stamp(90), type: 'event_msg', payload: { type: 'task_started' } }, ...ran('s', 'rg foo src', [{ type: 'search', path: 'src' }]), ...ran('r', 'rg foo src; cat a.ts', [{ type: 'search', path: 'src' }, { type: 'read', path: 'a.ts' }])]
+  const s = foldRollout([...entries, ...more], Date.parse(stamp(95))).snapshot
+  assert.deepEqual(['s', 'r'].map(id => s.trace.find(c => c.id === id)).map(c => [c.kind, c.files]), [['read', undefined], ['read', ['/w/a.ts']]])
+})
+
 test('a turn is priced by the longest model name its model starts with, and an unknown model costs nothing', () => {
   const tokens = { input: 1e6, cache_read: 1e6, output: 1e6 }
   assert.equal(priceUsd('gpt-5.6-terra', tokens), 2 + 0.2 + 12)

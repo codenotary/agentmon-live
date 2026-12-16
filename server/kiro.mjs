@@ -57,21 +57,10 @@ export function checksOf(command) {
   return [...found].map(([kind, part]) => ({ kind, part }))
 }
 
-const hidesPipe = command => /\|\|/.test(command) || (/[^|]\|[^|]/.test(command) && !/pipefail/.test(command))
 // A pipe or `||` hides every exit status; past `;` or a newline the shell reports only its last line's.
 function hidesExit(command, kind) {
-  if (hidesPipe(command)) return true
+  if (/\|\|/.test(command) || (/[^|]\|[^|]/.test(command) && !/pipefail/.test(command))) return true
   return !checksOf(command.split(/[;\n]/).findLast(l => l.trim()) ?? '').some(c => c.kind === kind)
-}
-
-const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s"']\S*)\s+|-(?![cC]\s)\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
-// As `gitSteps` in hooks/format.ts, but with no output to tell a refused push: past a pipe nothing is claimed.
-export function gitStepsOf(command) {
-  if (hidesPipe(command)) return []
-  return command.split(/&&|;|\n/).flatMap(part => {
-    const m = GIT_STEP.exec(part.trim().replace(WRAPPERS, ''))
-    return m ? [m[1] ?? m[2]] : []
-  }).slice(0, 20)
 }
 
 // The crew log gives a call's command and whether it failed, not its output: no counts, and a hidden exit status stays unknown.
@@ -272,12 +261,8 @@ export function foldCrewLog(entries, now, text = new Map(), editsOf = () => []) 
       if (d.is_error || d.status === 'failed') call.isFailed = true
       // A call whose approval was rejected still ends as `completed` in the log: it never ran.
       const isRejected = rejected.delete(call.id)
-      if (call.kind === 'execute' && !isRejected) {
-        const isUnsure = unsure.delete(call.id)
-        recordChecks(snap, call, isUnsure)
-        const git = call.isFailed || isUnsure ? [] : gitStepsOf(call.what)
-        if (git.length > 0) call.git = git
-      }
+      if (isRejected) call.isDenied = true
+      else if (call.kind === 'execute') recordChecks(snap, call, unsure.delete(call.id))
       const path = isRejected ? undefined : text.get(call.id)?.path
       const files = isRejected ? undefined : text.get(call.id)?.files ?? (path && call.kind !== 'execute' ? [path] : undefined)
       if (files) call.files = files.slice(0, KEEP_FILES).map(cut)

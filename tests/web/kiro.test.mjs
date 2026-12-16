@@ -349,7 +349,7 @@ test('a call whose approval was rejected ran nothing: no check, no edit', () => 
   assert.deepEqual([fold('rejected').checks, fold('rejected').files.edited], [[], []])
   assert.deepEqual([fold('approved').checks.map(c => c.result), fold('approved').files.edited], [['ok'], ['/w/a.py']])
   assert.deepEqual(fold('approved').trace.map(c => [c.kind, c.files, c.test]), [['execute', undefined, { result: 'ok' }], ['edit', ['/w/a.py'], undefined]])
-  assert.deepEqual(fold('rejected').trace.map(c => [c.files, c.test]), [[undefined, undefined], [undefined, undefined]])
+  assert.deepEqual(fold('rejected').trace.map(c => [c.files, c.test, c.isDenied]), [[undefined, undefined, true], [undefined, undefined, true]])
   // Two calls open: the log does not say which one was rejected, so the check is unknown.
   const both = [
     { type: 'tool/called', time: NOW - 60, data: { call_id: 't1', name: '', kind: 'execute' } },
@@ -360,13 +360,6 @@ test('a call whose approval was rejected ran nothing: no check, no edit', () => 
     { type: 'tool/completed', time: NOW - 55, data: { call_id: 'e1', status: 'completed' } },
   ]
   assert.deepEqual(foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, ...both], NOW, text).snapshot.checks.map(c => c.result), ['unknown'])
-})
-
-test('a call says what it did in git, unless a pipe hides whether it worked or it failed', () => {
-  const fold = (what, failed) => foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, { type: 'tool/called', time: NOW - 90, data: { call_id: 'g', name: '', kind: 'execute' } },
-    { type: 'tool/completed', time: NOW - 80, data: { call_id: 'g', status: failed ? 'failed' : 'completed' } }], NOW, new Map([['g', { what }]])).snapshot.trace[0].git
-  assert.deepEqual(fold('git add -A && git commit -m x && git push'), ['commit', 'push'])
-  assert.deepEqual([fold('git push', true), fold('git push | tail -1'), fold('git status')], [undefined, undefined, undefined])
 })
 
 test('Kiro records RSpec, PHPUnit and Mix verification commands', () => {
@@ -384,8 +377,6 @@ test('the check patterns are the pane\'s, in hooks/format.ts', () => {
   assert.deepEqual(patterns('../../server/kiro.mjs'), patterns('../../hooks/format.ts'))
   const wrappers = /^const WRAPPERS = \/\^(.+)\/$/m.exec(readFileSync(join(HERE, '../../server/kiro.mjs'), 'utf8'))?.[1]
   assert.ok(wrappers && readFileSync(join(HERE, '../../hooks/format.ts'), 'utf8').includes(wrappers), 'the wrappers skipped before a command differ from hooks/format.ts')
-  const git = /^const GIT_STEP = .+$/m.exec(readFileSync(join(HERE, '../../server/kiro.mjs'), 'utf8'))?.[0]
-  assert.ok(git && readFileSync(join(HERE, '../../hooks/format.ts'), 'utf8').includes(`${git}\n`), 'the git steps differ from hooks/format.ts')
 })
 
 test("a chat's text is masked as the pane's, with the patterns of hooks/format.ts", () => {

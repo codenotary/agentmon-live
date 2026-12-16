@@ -111,7 +111,7 @@ export function foldRollout(all, now) {
         // With no call open, the command ended after its script was handed back: a call of its own, with the exit status.
         const ran = call ?? { at: Number(p.started_at_ms) || at, commands: [], isRead: true }
         const parsed = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : []
-        const path = parsed.find(c => c.path)?.path
+        const path = parsed.find(c => c.type === 'read' && c.path)?.path
         const base = String(item.cwd ?? meta.cwd ?? '')
         ran.commands.push(String(Array.isArray(item.command) ? item.command.at(-1) : ''))
         ran.isRead &&= parsed.length > 0 && parsed.every(c => READS.has(c.type))
