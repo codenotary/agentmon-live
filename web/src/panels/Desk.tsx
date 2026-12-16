@@ -58,7 +58,8 @@ export function Desk({ s, data, stops, at, position, speed, l, t, state }: {
     <div className="desk-box" style={{ left: '78.5%' }} data-tone={gate && (gate.ok ? 'ok' : 'failed')}>
       {gate ? <div><strong>{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</strong>{gate.score !== undefined && <span>{p.attention} {gate.score}/100</span>}</div> : <span>{t.noGate}</span>}
     </div>
-    <div className="desk-claude" data-live={d.doing !== undefined} style={spotOf(d.place)}>
+    <div className="desk-claude" data-live={d.doing !== undefined} data-tone={d.test?.result === 'failed' ? 'failed' : undefined} style={spotOf(d.place)}>
+      {d.isGrumbling && <q>uggr</q>}
       <i><Bot size={36} /></i>
       <b>{d.doing ? d.doing.tool : d.passed > 0 ? countWord(d.passed, p) : t.idle}</b><span>{d.doing ? callTime(d.doing.for) : dur(d.idle)}</span>
     </div>

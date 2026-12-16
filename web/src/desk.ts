@@ -84,11 +84,12 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
     typed: isOver(shown.bar, at) ? 1 : Math.min(1, (position - shown.arrive) / TYPING_MS),
   }
   const gate = data.events.findLast(e => e.kind === 'gate' && e.at <= at)
+  const test = testAt(data, at)
   // Calls of the main session a reel passes by without a visit.
   const since = now ? now.knownAt : data.from
   const passed = data.bars.filter(b => !b.call.agentId && b !== now && b.call.at >= since && b.call.at <= at).length
   return {
-    files, agents, place, screen, test: testAt(data, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
+    files, agents, place, screen, test, isGrumbling: test?.result === 'failed' && next !== undefined && next.bar.isTest && isOver(next.bar, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
     isShellUnseen: data.bars.some(b => b.call.tool === 'Bash' && !b.call.agentId && !b.call.files && b.result !== 'denied' && isOver(b, at) && b.call.at <= at),
     fileCount: usedAt.size, agentCount: crew.length, hasAgents: owners.size > 0,
     doing: now && (!isOver(now, at) || at === now.knownAt) ? { tool: now.call.tool, for: Math.min(at, now.knownAt) - now.call.at } : undefined,

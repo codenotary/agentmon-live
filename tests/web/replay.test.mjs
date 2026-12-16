@@ -169,11 +169,19 @@ test('the desk follows a failing test, its fix, the pass and a later edit', () =
   assert.deepEqual([desk(11100).test, desk(11100).place, desk(11100).screen.result], [{ result: 'running' }, { kind: 'screen' }, 'running'])
   assert.deepEqual([desk(11200).test, desk(11200).screen.result, desk(11200).screen.call.error], [{ result: 'failed' }, 'failed', 'not ok 1'])
   assert.deepEqual(desk(13670).place, { kind: 'file', row: 0 })
+  // It grumbles where the run failed, not on the way through the fix, though the tests still count as failed.
+  assert.deepEqual([11100, 11200, 13670, 15299, 15480].map(ms => [desk(ms).test.result, desk(ms).isGrumbling]), [['running', false], ['failed', true], ['failed', false], ['failed', false], ['ok', false]])
   assert.deepEqual(desk(15400).test, { result: 'running' })
   assert.deepEqual(desk(15480).test, { result: 'ok', ran: 2 })
   const end = desk(60000)
   assert.deepEqual(end.files.map(f => [f.path, f.edits, f.isRead]), [['/p/total.mjs', 3, false], ['/p/shot.png', 0, true]])
   assert.deepEqual([end.place, end.doing], [{ kind: 'home' }, undefined])
+})
+
+test('a turn that ends on a failed test run ends with a grumble, and a failure that is no test has none', () => {
+  const bad = { isFailed: true, error: 'no' }
+  assert.equal(deskOf([[1000, 100, 'Bash', 'npm test', bad]], { checks: [{ at: 1000, command: 'npm test', result: 'failed' }] }).desk(60000).isGrumbling, true)
+  assert.equal(deskOf([[1000, 100, 'Bash', 'ls /nowhere', bad]]).desk(60000).isGrumbling, false)
 })
 
 test('a command counts as the test only when the test comes last, so its exit status is the one read', () => {
