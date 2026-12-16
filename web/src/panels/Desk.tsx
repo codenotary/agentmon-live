@@ -54,7 +54,7 @@ export function Desk({ s, data, stops, at, position, positionOf, speed, l, t, st
     {d.agents.map((a, i) => <div key={a.id} className="desk-card desk-agent" data-live={a.since !== undefined} data-tone={a.end} data-rows={d.agentRows} style={{ top: AGENT_TOP + i * row, height: row - (d.agentRows > 2 ? 4 : 8) }}>
       <i data-new={a.isNew}>{a.end === 'ok' ? <Check size={20} /> : a.end === 'failed' ? <X size={20} /> : <Bot size={20} />}</i>
       <div><b>{names.get(a.id)?.short ?? a.id}</b><span>{a.text}</span>
-        <small>{[d.agentRows < 3 && a.calls > 0 && countWord(a.calls, p), a.end && state(a.end), a.since !== undefined && `${l.result.running ?? 'running'} ${dur(at - a.since)}`].filter(Boolean).join(' · ')}</small></div>
+        <small>{[d.agentRows < 3 && a.calls > 0 && countWord(a.calls, p), a.end && state(a.end), a.since !== undefined ? `${l.result.running ?? 'running'} ${dur(at - a.since)}` : a.isLeft && (l.result.running ?? 'running')].filter(Boolean).join(' · ')}</small></div>
     </div>)}
     <div className="desk-screen" key={screen?.result === 'failed' ? screen.call.id : 'screen'} data-tone={screen?.result}>
       {isWeb ? <div className="desk-address"><i /><i /><i /><span><Globe size={12} />{screen!.server!.url!.replace(/^https?:\/\//, '')}</span></div>
@@ -74,7 +74,7 @@ export function Desk({ s, data, stops, at, position, positionOf, speed, l, t, st
       {git.isLeaving && <div key={git.pushes} className="desk-leaving">{papers(git.lot)}</div>}
       {git.pile === 0 && git.pushes > 0 && <CloudUpload key={`push${git.pushes}`} size={30} />}
       {git.hasPr && <strong><GitPullRequest size={13} />{t.newPr}</strong>}
-      <span>{git.pile > 0 ? `${t.commits} · ${git.pile}` : git.pushed > 0 ? `${t.pushed} · ${git.pushed}` : git.pushes > 0 && t.pushed}</span>
+      <span>{git.pile > 0 ? `git commit · ${git.pile}` : git.pushed > 0 ? `git push · ${git.pushed}` : git.pushes > 0 && 'git push'}</span>
     </div>}
     <div className="desk-box" style={{ left: '56%' }} data-tone={d.test?.result}>
       <i />

@@ -1,18 +1,18 @@
 import type { Card, TraceCall } from '../../types/index'
 
 import { callText } from './format.ts'
-import { clockMap, editedBy, filesOf, isBrowser, isFileWork, serverOf, textOf, workOf, type Bar, type ReplayData, type Result, type Stop, type TestRun } from './replay.ts'
+import { clockMap, editedBy, filesOf, isBrowser, isEdit, isFileWork, serverOf, textOf, workOf, type Bar, type ReplayData, type Result, type Stop, type TestRun } from './replay.ts'
 
 const FILE_CARDS = 5
 const FILE_CARDS_WITH_AGENTS = 2
 const AGENT_CARDS = 5
 const TYPING_MS = 600
-// How long a subagent's way back and a push are on show, in play time.
+// How long a subagent's way out and back and a push are on show, in play time.
 const FLIGHT_MS = 1100
 
 export type FileCard = { path: string; edits: number; isRead: boolean; isLive: boolean }
-// `end`: how its work ended, once it has.
-export type AgentCard = { id: string; text: string; calls: number; since?: number; isNew: boolean; end?: Result }
+// `end`: how its work ended, once it has. `isLeft`: the turn is over and it still works.
+export type AgentCard = { id: string; text: string; calls: number; since?: number; isNew: boolean; end?: Result; isLeft: boolean }
 export type Place = { kind: 'home' } | { kind: 'screen' } | { kind: 'file' | 'agent'; row: number }
 
 const ENDS: Partial<Record<Card['status'], Result>> = { done: 'ok', error: 'failed', cancelled: 'unknown' }
@@ -31,27 +31,29 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
     const bar = data.bars.find(b => workOf(b.call) === 'agent' && b.call.id === c.callId)
     return bar ? [[c.id, bar] as const] : []
   }))
-  const owners = new Set([...spawned.keys(), ...data.bars.flatMap(b => b.call.agentId ?? [])])
+  const owners = new Set([...spawned.keys(), ...data.returns.keys(), ...data.bars.flatMap(b => b.call.agentId ?? [])])
   const crew = [...owners].flatMap((id): (AgentCard & { seenAt: number; lastAt: number })[] => {
     const own = data.bars.filter(b => b.call.agentId === id && b.call.at <= at)
     const start = spawned.get(id)
-    const first = start && start.call.at <= at ? start : own[0]
-    if (!first) return []
+    const card = cards.find(c => c.id === id)
+    const back = data.returns.get(id)
+    const seenAt = Math.min(start?.call.at ?? (back === undefined ? Infinity : Math.max(data.from, card!.startedAt)), own[0]?.call.at ?? Infinity)
+    if (seenAt > at) return []
     const work = own.filter(b => b.call.tool !== 'SubagentHandback')
     const last = work.findLast(b => !isOver(b, at)) ?? work.at(-1)
-    const card = cards.find(c => c.id === id)
-    const end = card?.endedAt && card.endedAt <= at ? ENDS[card.status] : undefined
+    const end = back !== undefined && back <= at ? ENDS[card!.status] : undefined
+    const isLeft = at >= data.to && card !== undefined && card.startedAt <= data.to && (card.endedAt === undefined ? card.status === 'running' : card.endedAt > data.to)
     return [{
-      id, calls: work.length, text: last ? callText(last.call) : card?.type ?? '', isNew: first === start, seenAt: first.call.at, lastAt: last?.call.at ?? first.call.at,
+      id, calls: work.length, text: last ? callText(last.call) : card?.type ?? '', isNew: seenAt === start?.call.at && isFlying(seenAt), isLeft, seenAt, lastAt: last?.call.at ?? seenAt,
       ...(end ? { end } : last && !isOver(last, at) ? { since: last.call.at } : {}),
     }]
   })
   // One that still works keeps its card before one that ended.
   const rank = (a: AgentCard) => (a.since !== undefined ? 2 : a.end === undefined ? 1 : 0)
   const agents = [...crew].sort((a, b) => rank(b) - rank(a) || b.lastAt - a.lastAt)
-    .slice(0, AGENT_CARDS).sort((a, b) => a.seenAt - b.seenAt)
+    .slice(0, AGENT_CARDS).sort((a, b) => a.seenAt - b.seenAt || crew.indexOf(a) - crew.indexOf(b))
 
-  const back = crew.flatMap(a => (a.end && isFlying(cards.find(c => c.id === a.id)!.endedAt!) ? [{ id: a.id, end: a.end, row: agents.findIndex(b => b.id === a.id) }] : []))
+  const back = crew.flatMap(a => (a.end && isFlying(data.returns.get(a.id)!) ? [{ id: a.id, end: a.end, row: agents.findIndex(b => b.id === a.id) }] : []))
 
   const touched = (bar: Bar) => (isFileWork(bar.call) ? filesOf(bar.call) : isOver(bar, at) ? editedBy(bar) : [])
   // A new file takes a free place, or the one of the file left alone longest, so no other card moves.
@@ -92,7 +94,9 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
     return { kind: 'agent', row: row < 0 ? Math.min(agents.length, AGENT_CARDS - 1) : row }
   })()
 
-  const shown = stops.findLast(s => s.arrive <= position && !isFileWork(s.bar.call) && workOf(s.bar.call) !== 'agent')
+  const latest = stops.findLast(s => s.arrive <= position && !isFileWork(s.bar.call) && workOf(s.bar.call) !== 'agent')
+  const isClosed = latest?.bar.result === 'ok' && serverOf(latest.bar.call.tool)?.tool === 'browser_close' && isOver(latest.bar, at) && !isFlying(latest.bar.knownAt)
+  const shown = isClosed ? undefined : latest
   const screen = shown && {
     call: shown.bar.call, result: isOver(shown.bar, at) ? shown.bar.result : 'running' as Result, for: Math.max(0, at - shown.bar.call.at),
     files: isOver(shown.bar, at) ? editedBy(shown.bar) : [],
@@ -145,6 +149,6 @@ function testAt(data: ReplayData, at: number): TestRun | undefined {
   if (run && !isOver(run, at)) return { result: 'running' }
   const check = data.events.findLast(e => e.kind === 'check' && e.check.kind === 'test' && e.at <= at)
   if (check?.kind === 'check' && !(run && run.call.at > check.check.at)) return { result: check.result, ran: check.check.ran }
-  const isStale = run?.test?.result === 'ok' && data.bars.some(b => b.call.at > run.call.at && b.knownAt <= at && editedBy(b).length > 0)
+  const isStale = run?.test?.result === 'ok' && data.bars.some(b => b.call.at > run.call.at && b.knownAt <= at && isEdit(b))
   return isStale ? { ...run.test, result: 'stale' } : run?.test
 }

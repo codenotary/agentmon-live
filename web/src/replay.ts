@@ -38,7 +38,7 @@ function windowOf(s: WebSnapshot, index: number) {
 
 // What a call is on the desk: work on files, a command on the screen, or the start of a subagent.
 export function workOf({ tool, kind, files }: TraceCall): 'read' | 'edit' | 'shell' | 'agent' | undefined {
-  if (STARTS_AGENT.test(tool) || tool === 'spawn_agent') return 'agent'
+  if (STARTS_AGENT.test(tool) || /(^|\/)spawn_(agent|run)$/.test(tool)) return 'agent'
   if (EDITS.test(tool) || kind === 'edit') return 'edit'
   if (tool === 'Read' || (kind === 'read' && files)) return 'read'
   return tool === 'Bash' || kind === 'execute' ? 'shell' : undefined
@@ -57,10 +57,10 @@ const GIT_WORDS = { commit: 'git commit', push: 'git push', pr: 'gh pr create' }
 // A call keeps only the first git part of its command: the steps missing there are named after it.
 export const textOf = ({ what, git = [] }: TraceCall) => [what, ...new Set(git.map(step => GIT_WORDS[step]).filter(word => !what.includes(word)))].join(' … ')
 
-export const isFileWork = (call: TraceCall) => /^(read|edit)$/.test(workOf(call) ?? '')
+// The files a read or an edit is about. A call with a `kind` may come with a description in place of its file.
+export const filesOf = (call: TraceCall) => (call.files?.length ? call.files : call.kind ? [] : [call.what])
 
-// The files a read or an edit is about.
-export const filesOf = (call: TraceCall) => (call.files?.length ? call.files : [call.what])
+export const isFileWork = (call: TraceCall) => /^(read|edit)$/.test(workOf(call) ?? '') && filesOf(call).length > 0
 
 // The files a finished call changed: an edit's own, or the ones a command is known to have changed.
 export function editedBy({ call, result }: Bar): string[] {
@@ -68,6 +68,7 @@ export function editedBy({ call, result }: Bar): string[] {
   if (work === 'edit') return result === 'ok' ? filesOf(call) : []
   return (work === 'shell' && call.files) || []
 }
+export const isEdit = (b: Bar) => (workOf(b.call) === 'edit' && b.result === 'ok') || editedBy(b).length > 0
 
 export function canReplay(s: WebSnapshot, index?: number): boolean {
   if (index === undefined) return (s.turns?.findLastIndex((_, i) => canReplay(s, i)) ?? -1) >= 0
@@ -122,7 +123,7 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
     events.push({ kind: 'check', at: passedAt, check, result, critical: result === 'failed' || result === 'empty' })
     if (check.kind === 'test' && result === 'ok') {
       // editedAt alone is the last edit. Per-file timestamps can prove an earlier change.
-      const edits = [s.files.editedAt, ...Object.values(s.files.editedTimes ?? {}), ...bars.filter(b => b !== run && editedBy(b).length > 0).map(b => b.knownAt)]
+      const edits = [s.files.editedAt, ...Object.values(s.files.editedTimes ?? {}), ...bars.filter(b => b !== run && isEdit(b)).map(b => b.knownAt)]
       const at = Math.max(passedAt, Math.min(...edits.filter(at => at > check.at && inside(at))))
       if (Number.isFinite(at)) events.push({ kind: 'check', at, check, result: 'stale', critical: true })
     }
@@ -130,9 +131,12 @@ export function replayOf(s: WebSnapshot, index = s.turns.length - 1) {
   if (gate) events.push({ kind: 'gate', at: Math.min(gate.at, to), gate, result: gate.ok ? 'ok' : 'failed', critical: !gate.ok })
   if (!events.length) return
   events.sort((a, b) => a.at - b.at || Number(a.critical) - Number(b.critical))
-  const isHere = (a: WebSnapshot['agents'][number]) => bars.some(b => b.call.id === a.callId || b.call.agentId === a.id)
-  const ends = s.agents.flatMap(a => (a.endedAt && a.endedAt < to && inside(a.endedAt) && isHere(a) ? [a.endedAt] : [])).sort((a, b) => a - b).slice(-MAX_ENDS)
-  return { from, to, bars, events, ...reelOf(from, to, bars, events, ends) }
+  // One that ended between two turns comes back as the next one opens: its report is what starts it.
+  const before = s.turns[index - 1]
+  const gap = before ? Math.min(from, before.startedAt + before.wallMs) : from
+  const returns = new Map(s.agents.flatMap(a => (a.endedAt !== undefined && (inside(a.endedAt) || (a.endedAt > gap && a.endedAt < from)) ? [[a.id, Math.max(from, a.endedAt)] as const] : [])))
+  const ends = [...returns.values()].filter(at => at < to).sort((a, b) => a - b).slice(-MAX_ENDS)
+  return { from, to, bars, events, returns, ...reelOf(from, to, bars, events, ends) }
 }
 
 export function stopsOf(bars: Bar[], positionOf: (at: number) => number, travel = TRAVEL_MS): Stop[] {
@@ -150,7 +154,7 @@ const spread = <T>(list: T[], room: number) => (room > 0 ? list.filter((_, i) =>
 // The calls that get time of their own: newest failures first, then each kind spread over the turn.
 function picked(bars: Bar[]): Bar[] {
   const isBad = (b: Bar) => b.result === 'failed' || b.result === 'denied'
-  const isKey = (b: Bar) => b.test !== undefined || b.call.git !== undefined || editedBy(b).length > 0 || /^(edit|agent)$/.test(workOf(b.call) ?? '')
+  const isKey = (b: Bar) => b.test !== undefined || b.call.git !== undefined || isEdit(b) || /^(edit|agent)$/.test(workOf(b.call) ?? '')
   const main = bars.filter(b => !b.call.agentId)
   const list = main.filter(isBad).slice(-MAX_HOLDS)
   for (const kind of [main.filter(b => !isBad(b) && isKey(b)), main.filter(b => !isBad(b) && !isKey(b)), bars.filter(b => b.call.agentId)]) list.push(...spread(kind, MAX_STOPS - list.length))
@@ -211,7 +215,7 @@ export function frameAt(data: ReplayData, at: number) {
   for (const b of data.bars) {
     if (b.call.at <= at) started++
     if (b.knownAt > at) continue
-    if (editedBy(b).length > 0) edits++
+    if (isEdit(b)) edits++
     if (b.result === 'failed' || b.result === 'denied') failures++
   }
   return { index, event: data.events[index], started, edits, failures }

@@ -371,6 +371,50 @@ test('a call to an MCP server names the server and its tool, and a browser keeps
   assert.deepEqual([1050, 13050].map(ms => desk(ms).isPlugged), [true, false])
 })
 
+test('a closed browser leaves the screen, and one that did not close stays', () => {
+  const pw = 'mcp__plugin_playwright_playwright__browser_'
+  const { desk } = deskOf([[1000, 100, pw + 'close', ''], [3000, 100, 'Agent', 'worker'], [9000, 100, pw + 'close', '', { isFailed: true }], [11000, 100, 'Agent', 'worker'], [20000, 100, 'Bash', 'ls']])
+  assert.deepEqual([1100, 4000, 12000, 20100].map(ms => desk(ms).screen?.call.tool), [pw + 'close', undefined, pw + 'close', 'Bash'])
+})
+
+test('an edit whose file is not known counts, with no card of its own', () => {
+  const { data, desk, from } = deskOf([[1000, 100, 'str_replace', 'Update the retry limit', { kind: 'edit' }], [3000, 100, 'write', '/w/a.py', { kind: 'edit', isDenied: true }]])
+  assert.deepEqual([desk(1100).files, desk(1100).place.kind, desk(1100).screen.text], [[], 'screen', 'Update the retry limit'])
+  assert.deepEqual([frameAt(data, from + 1100).edits, frameAt(data, from + 4000).edits, desk(4000).screen.result], [1, 1, 'denied'])
+})
+
+test('a subagent Kiro Crew starts has a card', () => {
+  const from = fixture().turns.at(-1).startedAt
+  const { desk } = deskOf([[1000, 50, '@kirocrew-core/spawn_run', 'spawn_run']], { agents: [{ id: 'w', type: 'kirocrew', callId: 'c0', status: 'done', startedAt: from + 1010, endedAt: from + 20000 }] })
+  assert.deepEqual([desk(1050).place, desk(1050).agents.map(a => [a.id, a.isNew, a.end]), desk(21000).agents.map(a => [a.isNew, a.end])], [{ kind: 'agent', row: 0 }, [['w', true, undefined]], [[false, 'ok']]])
+})
+
+test('a subagent that outlives its turn says so, and comes back in the next one without a call there', () => {
+  const s = fixture()
+  const first = 1_000_000, second = first + 60_000
+  const agent = (id, status, end, i) => ({ id, type: 'worker', callId: id, status, startedAt: first + 1000 + i, ...(end ? { endedAt: end } : {}) })
+  const agents = [agent('in', 'done', first + 5000, 0), agent('gap', 'error', second - 40, 1), agent('later', 'done', second + 9000, 2), agent('works', 'running', undefined, 3)]
+  Object.assign(s, { now: second + 20_000, active: [], agents, gate: null, checks: [], files: { read: [], edited: [], editedAt: 0 } })
+  s.turns = [{ startedAt: first, wallMs: 10_000, buckets: {} }, { startedAt: second, wallMs: 20_000, buckets: {} }]
+  s.trace = [...agents.map(a => ({ id: a.id, at: a.startedAt, ms: 50, tool: 'Agent', what: 'worker', who: 'main session' })), { id: 'ls', at: second + 15_000, ms: 50, tool: 'Bash', what: 'ls', who: 'main session' }]
+  const look = (turn, at) => {
+    const data = replayOf(s, turn), d = deskAt(data, data.stops, agents, at, clockMap(at, data.source, data.clock))
+    return { cards: d.agents.map(a => [a.id, a.end, a.isLeft]), back: d.back.map(a => a.id) }
+  }
+  assert.deepEqual(look(0, first + 9999).cards, [['in', 'ok', false], ['gap', undefined, false], ['later', undefined, false], ['works', undefined, false]])
+  assert.deepEqual(look(0, first + 10_000).cards, [['in', 'ok', false], ['gap', undefined, true], ['later', undefined, true], ['works', undefined, true]])
+  assert.deepEqual(look(1, second), { cards: [['gap', 'failed', false], ['later', undefined, false]], back: ['gap'] })
+  // Highlights shorten the wait between the two, so both are on their way.
+  assert.deepEqual(look(1, second + 9000), { cards: [['gap', 'failed', false], ['later', 'ok', false]], back: ['gap', 'later'] })
+})
+
+test('a subagent that still works keeps its card when five others have ended', () => {
+  const from = fixture().turns.at(-1).startedAt
+  const agents = Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, type: 'worker', callId: `c${i}`, startedAt: from + 1000, ...(i === 0 ? { status: 'running' } : { status: 'done', endedAt: from + 20000 + i }) }))
+  const { desk } = deskOf([...agents.map((_, i) => [1000 + i, 50, 'Agent', 'worker']), [5000, 40000, 'Bash', 'sleep 40', { agentId: 'w0' }], ...[1, 2, 3, 4, 5].map(i => [15000 + i, 50, 'Bash', 'ls', { agentId: `w${i}` }])], { agents })
+  assert.deepEqual(desk(30000).agents.map(a => [a.id, a.since !== undefined]), [['w0', true], ['w2', false], ['w3', false], ['w4', false], ['w5', false]])
+})
+
 test('files have the whole column until the first subagent starts', () => {
   const agents = [{ id: 'w1', type: 'worker', callId: 'c4' }]
   const { desk } = deskOf([...['a', 'b', 'c', 'd'].map((name, i) => [1000 + i * 1000, 50, 'Read', `/p/${name}.ts`]), [9000, 50, 'Agent', 'worker']], { agents })

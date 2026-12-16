@@ -2,7 +2,7 @@ import * as Select from '@radix-ui/react-select'
 import { Clapperboard } from 'lucide-react'
 import { replayLabels } from './replayLabels.ts'
 import { canReplay } from './replay.ts'
-import { Fragment, useMemo } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef } from 'react'
 import { Activity, BookOpen, Check, ChevronDown, Command, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
 
 import type { WebSnapshot } from '../../types/index'
@@ -139,8 +139,18 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
   const gate = currentGate(live)
   const themeLabel = { auto: p.themeAuto, dark: p.themeDark, light: p.themeLight }[st.theme]
   const ThemeIcon = { auto: Monitor, dark: Moon, light: Sun }[st.theme]
+  // The bar takes as many rows as its content needs; the side navigation and the section links start below it.
+  const bar = useRef<HTMLElement>(null)
+  const fit = () => bar.current && document.documentElement.style.setProperty('--bar', `${bar.current.offsetHeight}px`)
+  // At each draw too: the first one scrolls to a link's section before the observer reports.
+  useLayoutEffect(() => void fit())
+  useLayoutEffect(() => {
+    const seen = new ResizeObserver(fit)
+    seen.observe(bar.current!)
+    return () => seen.disconnect()
+  }, [])
   return (
-    <header className="z-30 border-b border-line bg-header lg:sticky lg:top-0">
+    <header ref={bar} className="z-30 border-b border-line bg-header lg:sticky lg:top-0">
       <div className="flex flex-wrap items-center gap-x-4 xl:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
         <span className="font-display text-[15px] font-extrabold whitespace-nowrap">AgentMon Live</span>
         {live?.build ? <span className="font-mono text-[11px] whitespace-nowrap text-ink-3" data-testid="build">{live.build}</span> : null}
