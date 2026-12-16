@@ -3,6 +3,7 @@ import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { Actor, Card, Check, CheckKind, Files, Insights, LogLine, Task, TurnTime } from '../types'
 import { addNote } from './advisor'
+import { shellChanges } from './git'
 import { isDoc, parseTestRules, testCfg } from './gate'
 import { book, newClock, snapshot } from './clock'
 import { EDIT_TOOLS } from './bench'
@@ -16,13 +17,13 @@ import { category, clean, labelOf, tallies } from './label'
 import { errSig } from './learn'
 import { benchCommand, isMemoryPath, learnCommand, memoryCommand, newPrompt, noteCall, noteCompact, noteGaps, queueMemoryCheck, saveTurn, startLearning } from './learning'
 import { notify } from './notify'
-import { brief, describe, failLine, findChecks, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took } from './format'
+import { brief, describe, dirAfter, failLine, findChecks, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
 import { LANGUAGES } from './i18n'
 import type { Category } from './i18n'
 import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, spendAlert, TTL_MS } from './insights'
 import { configureSize, forgetSizes, noteSizeBefore, parseExceptions, recordSize, relPath, watched } from './sizeguard'
 import { drawBand, drawPane } from './render'
-import { KEEP_TRACE, keepSteps } from './steps'
+import { KEEP_TRACE, keepSteps, traceFiles } from './steps'
 import { cfg, EMPTY_INSIGHTS, INIT, isLive, listening, liveTurn, reconcile, PANE, shapeInsights, stillRunning, trimAgents, trimCalls, VIEWS } from './state'
 import { applyOptions, loadLeaks, loadOptions } from './options'
 import { priceUsd } from './price'
@@ -94,6 +95,18 @@ function viewOf(tool: string, cat: Category): View | undefined {
   if (/^mcp__/.test(tool)) return 'mcp'
   if (cat === 'shell') return 'shell'
   return undefined
+}
+
+// After the command, so it never waits for git.
+async function noteShellFiles($: EngineInterface, callId: string, dir: string, cwd: string, from: number, to: number) {
+  const changed = dir === UNKNOWN_DIR ? undefined : await shellChanges($, dir, from, to).catch(() => undefined)
+  if (!changed) return
+  const named = traceFiles(changed, cwd)
+  await update($, trace, all => {
+    // An edit tool that ran beside the command names its file itself.
+    const edited = new Set(all.filter(c => EDIT_TOOLS.has(c.tool) && c.at <= to && (c.ms === undefined || c.at + c.ms >= from)).flatMap(c => c.files ?? []))
+    return all.map(c => (c.id === callId ? { ...c, files: named.filter(p => !edited.has(p)) } : c))
+  })
 }
 
 async function addLog($: EngineInterface, line: Omit<LogLine, 'at'>) {
@@ -759,7 +772,7 @@ export const register: Register = on => {
     const isMine = (c: Check) => c.at === startedAt && found.some(f => f.kind === c.kind)
     // Where each test part runs: the shell's directory (a subagent's own, read here) moved by the command's own `cd`, flags and paths.
     const testParts = kinds.filter(k => k.kind === 'test').map(k => k.part)
-    const shellDir = testParts.length > 0 ? await $.session.cwd().catch(() => cwd) : cwd
+    const shellDir = e.tool === 'Bash' ? await $.session.cwd().catch(() => cwd) : cwd
     let from = 0
     const scopes = testParts.map(part => {
       const scope = testScope(command, part, shellDir, from)
@@ -779,7 +792,7 @@ export const register: Register = on => {
       update($, stats, v => ({ ...v, calls: (v.calls ?? 0) + 1 })),
       id !== undefined && update($, agents, all => all.map(a => (a.id === id ? { ...a, tools: a.tools + 1, others: (a.others ?? 0) + (cat === 'read' || cat === 'search' ? 0 : 1), files: agentFiles, lastAt: startedAt } : a))),
       tab && update($, calls, all => trimCalls([...all, { id: callId, at: startedAt, who, view: tab, what, ...label, result: 'running', ...(id === undefined ? {} : { agentId: id }) }])),
-      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }) }].slice(-KEEP_TRACE)),
+      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(path ? { files: traceFiles([path], cwd) } : {}) }].slice(-KEEP_TRACE)),
       found.length > 0 &&
         update($, checks, all => [
           ...all.filter(c => !found.some(f => f.kind === c.kind)),
@@ -948,6 +961,7 @@ export const register: Register = on => {
           }
         }),
       ])
+      if (cfg.webOn && e.tool === 'Bash' && e.agentId === undefined && r.deny === undefined && !isBackground) await noteShellFiles($, callId, dirAfter(command, shellDir), cwd, startedAt, at)
     })
     return r
   }).catch(($, e, next) => failOpen($, 'tool.call', next.error, () => next(e)))

@@ -330,14 +330,18 @@ const FOCUS_FLAG = /^(?:-t|--testNamePattern|--test-name-pattern|--grep|-g|-k|-r
 
 export type TestScope = { dir: string; pkg?: string; isFocused: boolean }
 
+const enter = (dir: string, to: string) => (dir === UNKNOWN_DIR || /^~|[$`]/.test(to) ? UNKNOWN_DIR : joinPath(dir, to))
+
+// Where a shell that starts in `shellDir` stands once the command's own `cd`s ran.
+export const dirAfter = (command: string, shellDir: string) =>
+  [...command.matchAll(/(?:^|&&|;|\n|\()\s*(?:cd|pushd)\s+([^\s;&|)]+)/g)].reduce((dir, m) => enter(dir, m[1]!.replace(/^['"]|['"]$/g, '')), shellDir)
+
 // Where the test part of `command` runs from `shellDir`: a `cd`, `--prefix`, workspace, path argument or name filter narrows it.
 // `from` is where to look for `part`, so a repeated `npm test` takes the `cd` before its own place.
 export function testScope(command: string, part: string, shellDir: string, from = 0): TestScope {
   // shortcut: whitespace tokens and plain paths only, a runner's own config (`projects`, `testMatch`) is not read; upgrade when a project's runs are misplaced.
-  let dir = shellDir
-  const go = (to: string) => (dir = dir === UNKNOWN_DIR || /^~|[$`]/.test(to) ? UNKNOWN_DIR : joinPath(dir, to))
-  const at = Math.max(0, command.indexOf(part, from))
-  for (const m of command.slice(0, at).matchAll(/(?:^|&&|;|\n|\()\s*(?:cd|pushd)\s+([^\s;&|)]+)/g)) go(m[1]!.replace(/^['"]|['"]$/g, ''))
+  let dir = dirAfter(command.slice(0, Math.max(0, command.indexOf(part, from))), shellDir)
+  const go = (to: string) => (dir = enter(dir, to))
   const words = part.split(/\s+/).map(w => w.replace(/^['"]|['"]$/g, ''))
   const pkgFlag = PKG_FLAG[words[0] ?? '']
   let pkg: string | undefined

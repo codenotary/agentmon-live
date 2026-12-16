@@ -1,9 +1,17 @@
 import type { Active, Insights, Step, StepRow, TraceCall } from '../types'
-import { callText, modelName } from './format'
+import { callText, mask, modelName } from './format'
 import { actorOf } from './label'
+import { relPath } from './sizeguard'
 
 export const KEEP_TRACE = 500
 export const KEEP_STEPS = 200
+const FILES_TEXT = 600
+
+// shortcut: a command that changed more files than fit names the first ones only, so a full session still fits the web view's server; upgrade when the rest is asked for.
+export function traceFiles(paths: readonly string[], cwd: string): string[] {
+  let room = FILES_TEXT
+  return paths.map(p => mask(relPath(p, cwd) ?? p)).filter(p => (room -= p.length) >= 0)
+}
 
 // A full history that starts inside the turn has dropped the turn's first calls or model requests.
 export function isCut(d: { trace: readonly TraceCall[]; steps: readonly Step[] }, span: { from: number }): boolean {

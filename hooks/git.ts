@@ -67,6 +67,28 @@ export async function workState($: EngineInterface, cwd: string): Promise<WorkSt
 // A new commit moves the diff without any edit: that says nothing.
 export const isWorkChanged = (a: WorkState | undefined, b: WorkState | undefined): b is WorkState => a !== undefined && b !== undefined && a.head === b.head && a.text !== b.text
 
+const MAX_DIRTY = 500
+
+// The files in `cwd`'s repo written between two times, first written first: a shell command's, among what git lists as changed or committed since.
+// Undefined when git cannot say, like `workState`.
+// shortcut: a deleted or ignored file and a copy that keeps its old time are not seen, and commands that ran at once share their files; upgrade when that misleads.
+export async function shellChanges($: EngineInterface, cwd: string, from: number, to: number): Promise<string[] | undefined> {
+  const run = (args: string[]) => $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 3000 })
+  const [prefix, status, log] = await Promise.all([
+    run(['rev-parse', '--show-prefix']),
+    run(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all']),
+    run(['log', `--since=${Math.floor(from / 1000)}`, '-z', '--name-only', '--format=']),
+  ])
+  const root = repoRoot(cwd, prefix.stdout.trim())
+  if (prefix.exitCode !== 0 || status.exitCode !== 0 || status.isStdoutTruncated || root === undefined) return undefined
+  // A repo with no commit yet has no log.
+  const committed = log.exitCode === 0 ? log.stdout.split('\0') : []
+  const paths = [...new Set([...status.stdout.split('\0').map(x => x.slice(3)), ...committed].filter(Boolean))].map(p => `${root}/${p}`)
+  if (paths.length > MAX_DIRTY) return undefined
+  const written = await Promise.all(paths.map(path => $.fs.stat(path).then(s => ({ path, at: s.kind === 'file' ? s.mtimeMs : 0 }), () => ({ path, at: 0 }))))
+  return written.filter(f => f.at >= from && f.at <= to).sort((a, b) => a.at - b.at).map(f => f.path)
+}
+
 // Each file's part of a `git diff --relative`, by its path in the session folder.
 // shortcut: a path git quotes (spaces, non-ASCII) has no part here, so the edit counts but its name is missing; upgrade when such names matter.
 function partsByFile(diff: string): Map<string, string> {

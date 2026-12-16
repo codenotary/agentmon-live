@@ -11,6 +11,8 @@ import type { replayLabels } from '../replayLabels.ts'
 const FILE_ROW = 60
 const AGENT_TOP = 166
 const AGENT_ROW = 74
+const SCREEN_FILES = 6
+const nameOf = (path: string) => path.split('/').pop()
 
 function spotOf(place: Place): CSSProperties {
   if (place.kind === 'home') return { left: '42%', top: 120 }
@@ -28,10 +30,10 @@ export function Desk({ s, data, stops, at, position, speed, l, t, state }: {
   const { screen, gate } = d
   return <div className="desk" aria-hidden="true" style={{ '--pace': `${Math.round(450 / speed)}ms` } as CSSProperties}>
     <div className="desk-head" style={{ top: 0 }}>{p.files}{d.fileCount > 0 && ` · ${d.fileCount}`}</div>
-    {d.files.length === 0 && <div className="desk-empty">{t.noFile}</div>}
+    {d.files.length === 0 && <div className="desk-empty">{t.noFile}{d.isShellUnseen && ' ' + t.noShell}</div>}
     {d.files.map((f, i) => <div key={f.path} className="desk-card desk-file" data-live={f.isLive} data-tone={f.edits > 0 ? 'ok' : undefined} style={{ top: 22 + i * FILE_ROW }}>
       <FileText size={18} />
-      <div><b>{f.path.split('/').pop()}</b><span>{f.path.split('/').slice(-3, -1).join('/')}</span></div>
+      <div><b>{nameOf(f.path)}</b><span>{f.path.split('/').slice(-3, -1).join('/')}</span></div>
       <em key={f.edits}>{f.edits > 0 ? `${t.edits} ${f.edits}` : f.isRead && 'Read'}</em>
     </div>)}
     {d.hasAgents && <div className="desk-head" style={{ top: AGENT_TOP - 22 }}>{p.subagents}{d.agentCount > 0 && ` · ${d.agentCount}`}</div>}
@@ -45,7 +47,8 @@ export function Desk({ s, data, stops, at, position, speed, l, t, state }: {
       {screen && <pre>
         <code>{screen.call.what.slice(0, Math.ceil(screen.call.what.length * screen.typed))}{screen.result === 'running' && <i />}</code>
         <b>{[state(screen.result), callTime(screen.result === 'running' ? screen.for : screen.call.ms)].filter(Boolean).join(' · ')}</b>
-        {screen.result === 'ok' ? <span>{t.noOutput}</span> : screen.result !== 'running' && screen.call.error?.split('\n').slice(0, 5).map((line, i) => <span key={i}>{line}</span>)}
+        {screen.files.length > 0 && <span className="desk-changed">{t.edits}: {screen.files.slice(0, SCREEN_FILES).map(nameOf).join(', ')}{screen.files.length > SCREEN_FILES && ` +${screen.files.length - SCREEN_FILES}`}</span>}
+        {screen.result === 'ok' ? screen.files.length === 0 && <span>{t.noOutput}</span> : screen.result !== 'running' && screen.call.error?.split('\n').slice(0, 5).map((line, i) => <span key={i}>{line}</span>)}
       </pre>}
     </div>
     <div className="desk-box" style={{ left: '56%' }} data-tone={d.test?.result}>

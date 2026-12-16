@@ -34,6 +34,14 @@ function windowOf(s: WebSnapshot, index: number) {
   return { from, to, inside, gate }
 }
 
+export const fileOf = (call: TraceCall) => call.files?.[0] ?? call.what
+
+// The files a finished call changed: an edit tool's own, or the ones git saw a command change.
+export function editedBy({ call, result }: Bar): string[] {
+  if (EDITS.test(call.tool)) return result === 'ok' ? [fileOf(call)] : []
+  return (call.tool === 'Bash' && call.files) || []
+}
+
 export function canReplay(s: WebSnapshot, index?: number): boolean {
   if (index === undefined) return (s.turns?.findLastIndex((_, i) => canReplay(s, i)) ?? -1) >= 0
   const span = windowOf(s, index)
@@ -99,7 +107,7 @@ const spread = <T>(list: T[], room: number) => (room > 0 ? list.filter((_, i) =>
 // The calls that get time of their own: newest failures first, then each kind spread over the turn.
 function picked(bars: Bar[]): Bar[] {
   const isBad = (b: Bar) => b.result === 'failed' || b.result === 'denied'
-  const isKey = (b: Bar) => b.isTest || EDITS.test(b.call.tool) || STARTS_AGENT.test(b.call.tool)
+  const isKey = (b: Bar) => b.isTest || EDITS.test(b.call.tool) || editedBy(b).length > 0 || STARTS_AGENT.test(b.call.tool)
   const main = bars.filter(b => !b.call.agentId)
   const list = main.filter(isBad).slice(-MAX_HOLDS)
   for (const kind of [main.filter(b => !isBad(b) && isKey(b)), main.filter(b => !isBad(b) && !isKey(b)), bars.filter(b => b.call.agentId)]) list.push(...spread(kind, MAX_STOPS - list.length))
@@ -158,7 +166,7 @@ export function frameAt(data: ReplayData, at: number) {
   for (const b of data.bars) {
     if (b.call.at <= at) started++
     if (b.knownAt > at) continue
-    if (b.result === 'ok' && EDITS.test(b.call.tool)) edits++
+    if (editedBy(b).length > 0) edits++
     if (b.result === 'failed' || b.result === 'denied') failures++
   }
   return { index, event: data.events[index], started, edits, failures }

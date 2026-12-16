@@ -51,6 +51,7 @@
 .desk-screen code i { display: inline-block; width: 7px; height: 13px; margin-left: 2px; vertical-align: -2px; background: white; }
 .desk-screen pre b { display: block; margin: 3px 0; font-weight: 400; color: var(--beat, #90dafa); }
 .desk-screen pre span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.desk-screen pre .desk-changed { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; color: #bcf589; }
 .desk-box { top: 218px; width: 21.5%; height: 104px; display: flex; gap: 12px; padding: 13px; border: 1px solid var(--beat, #2f3854); border-radius: 12px; background: #141a30; font-size: 12px; transition: border-color .2s; }
 .desk-box > i { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--beat, #3a4464); box-shadow: 0 0 18px var(--beat, transparent); transition: background .2s, box-shadow .2s; }
 .desk-box span { display: block; }

@@ -242,6 +242,32 @@ test('a call that never reported back does not read as running', () => {
   assert.equal(desk(4000).screen.result, 'unknown')
 })
 
+test('a command puts the files it changed on the desk once it is over', () => {
+  const files = ['src/a.ts', 'src/b.ts', 'docs/guide.md', 'x/1', 'x/2', 'dist/app.js', 'dist/app.css']
+  const { data, desk, from } = deskOf([[1000, 200, 'Read', '/w/src/old.ts'], [3000, 4000, 'Bash', 'python3 edit.py && npm run build', { files }], [20000, 1000, 'Edit', '/w/src/b.ts', { files: ['src/b.ts'] }]])
+  assert.deepEqual(desk(6000).files.map(f => f.path), ['/w/src/old.ts'])
+  const after = desk(7000)
+  assert.deepEqual(after.files.map(f => f.path), [files[4], ...files.slice(0, 4)], 'the first ones written stay, not what a build made of them')
+  assert.ok(after.files.every(f => f.edits === 1 && f.isLive))
+  assert.equal(after.fileCount, 8)
+  assert.equal(after.place.kind, 'screen')
+  assert.equal(frameAt(data, from + 7000).edits, 1)
+  // The edit tool's call finds the same card.
+  assert.deepEqual(desk(21000).files.map(f => [f.path, f.edits]), [['x/2', 1], ['src/a.ts', 1], ['src/b.ts', 2], ['docs/guide.md', 1], ['x/1', 1]])
+})
+
+test('the desk says files may be missing only where a command left none on record', () => {
+  const says = more => deskOf([[1000, 200, 'Bash', 'ls', more]]).desk(5000).isShellUnseen
+  assert.equal(says({}), true)
+  assert.equal(says({ files: [] }), false)
+  assert.equal(deskOf([[3000, 200, 'Bash', 'ls']]).desk(1000).isShellUnseen, false)
+})
+
+test('a command that changed files is visited like an edit', () => {
+  const calls = Array.from({ length: 60 }, (_, i) => [1000 + i * 900, 100, 'Bash', 'ls ' + i, { files: i === 31 ? ['a.ts'] : [] }])
+  assert.ok(deskOf(calls).data.stops.some(s => s.bar.call.what === 'ls 31'))
+})
+
 test('turns count from 1, also while one is running', () => {
   const turns = [{ isLive: false }, { isLive: true }]
   assert.equal(turnNumber({ turnCount: 0, turns: [turns[1]] }, 0), 1)

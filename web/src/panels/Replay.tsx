@@ -104,7 +104,7 @@ function Player({ s, data, turn, turns, choose }: { s: WebSnapshot; data: Replay
     if (e.kind === 'check' && e.check.kind === 'test' && e.result === 'failed') return p.lastTestFailed
     return title(e)
   }
-  const detail = event && ('call' in event ? [event.call.who, event.call.what, event.kind === 'finish' && callTime(event.call.ms), event.kind === 'finish' && event.call.error]
+  const detail = event && ('call' in event ? [event.call.who, event.call.what, event.kind === 'finish' && callTime(event.call.ms), event.kind === 'finish' && event.call.tool === 'Bash' && event.call.files?.length && `${t.edits}: ${event.call.files.map(f => f.split('/').pop()).join(', ')}`, event.kind === 'finish' && event.call.error]
     : event.kind === 'gate' ? [event.gate.at > to && time(event.gate.at), event.gate.text, event.gate.score !== undefined && p.attention + ' ' + event.gate.score + '/100']
     : [event.check.who, event.check.command, time(event.check.at)])
   const PlayIcon = playing ? Pause : at === to ? RotateCcw : Play

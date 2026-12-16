@@ -1,7 +1,7 @@
 import type { Card } from '../../types/index'
 
 import { callText } from './format.ts'
-import { EDITS, type Bar, type ReplayData, type Result, type Stop } from './replay.ts'
+import { editedBy, fileOf, type Bar, type ReplayData, type Result, type Stop } from './replay.ts'
 import { STARTS_AGENT } from './waterfall.ts'
 
 const IS_FILE = /^(Read|Edit|Write|MultiEdit|NotebookEdit)$/
@@ -46,18 +46,24 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const room = owners.size > 0 ? FILE_CARDS_WITH_AGENTS : FILE_CARDS
   const places: string[] = []
   const usedAt = new Map<string, number>()
-  seen.forEach(({ call }, i) => {
-    if (!IS_FILE.test(call.tool)) return
-    usedAt.set(call.what, i)
-    if (places.includes(call.what)) return
-    if (places.length < room) places.push(call.what)
-    else places[places.indexOf(places.reduce((a, b) => (usedAt.get(a)! <= usedAt.get(b)! ? a : b)))] = call.what
+  seen.forEach((bar, i) => {
+    const paths = IS_FILE.test(bar.call.tool) ? [fileOf(bar.call)] : isOver(bar, at) ? editedBy(bar) : []
+    for (const path of paths) usedAt.set(path, i)
+    for (const path of paths.filter(p => !places.includes(p))) {
+      if (places.length < room) places.push(path)
+      else {
+        const oldest = places.reduce((a, b) => (usedAt.get(a)! <= usedAt.get(b)! ? a : b))
+        // One command's files never push each other out: the first ones it wrote stay.
+        if (usedAt.get(oldest) === i) break
+        places[places.indexOf(oldest)] = path
+      }
+    }
   })
   const files = places.map((path): FileCard => {
-    const done = data.bars.filter(b => !b.call.agentId && b.call.what === path && b.result === 'ok' && b.knownAt <= at)
+    const done = data.bars.filter(b => !b.call.agentId && b.knownAt <= at)
     return {
-      path, edits: done.filter(b => EDITS.test(b.call.tool)).length, isRead: done.some(b => b.call.tool === 'Read'),
-      isLive: now?.call.what === path && !isOver(now, at),
+      path, edits: done.filter(b => editedBy(b).includes(path)).length, isRead: done.some(b => b.call.tool === 'Read' && b.result === 'ok' && fileOf(b.call) === path),
+      isLive: now !== undefined && (IS_FILE.test(now.call.tool) ? fileOf(now.call) === path && !isOver(now, at) : isOver(now, at) && editedBy(now).includes(path)),
     }
   })
 
@@ -65,7 +71,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const place = ((): Place => {
     if (!next || isDone) return { kind: 'home' }
     const { call } = next.bar
-    if (IS_FILE.test(call.tool)) return { kind: 'file', row: Math.max(0, places.includes(call.what) ? places.indexOf(call.what) : Math.min(places.length, room - 1)) }
+    if (IS_FILE.test(call.tool)) return { kind: 'file', row: places.includes(fileOf(call)) ? places.indexOf(fileOf(call)) : Math.min(places.length, room - 1) }
     if (!STARTS_AGENT.test(call.tool)) return { kind: 'screen' }
     const row = agents.findIndex(a => spawned.get(a.id)?.call.id === call.id)
     return { kind: 'agent', row: row < 0 ? Math.min(agents.length, AGENT_CARDS - 1) : row }
@@ -74,6 +80,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const shown = stops.findLast(s => s.arrive <= position && !IS_FILE.test(s.bar.call.tool) && !STARTS_AGENT.test(s.bar.call.tool))
   const screen = shown && {
     call: shown.bar.call, result: isOver(shown.bar, at) ? shown.bar.result : 'running' as Result, for: Math.max(0, at - shown.bar.call.at),
+    files: isOver(shown.bar, at) ? editedBy(shown.bar) : [],
     typed: isOver(shown.bar, at) ? 1 : Math.min(1, (position - shown.arrive) / TYPING_MS),
   }
   const gate = data.events.findLast(e => e.kind === 'gate' && e.at <= at)
@@ -82,6 +89,7 @@ export function deskAt(data: ReplayData, stops: Stop[], cards: readonly Card[], 
   const passed = data.bars.filter(b => !b.call.agentId && b !== now && b.call.at >= since && b.call.at <= at).length
   return {
     files, agents, place, screen, test: testAt(data, at), gate: gate?.kind === 'gate' ? gate.gate : undefined,
+    isShellUnseen: data.bars.some(b => b.call.tool === 'Bash' && !b.call.agentId && !b.call.files && b.result !== 'denied' && isOver(b, at) && b.call.at <= at),
     fileCount: usedAt.size, agentCount: crew.length, hasAgents: owners.size > 0,
     doing: now && (!isOver(now, at) || at === now.knownAt) ? { tool: now.call.tool, for: Math.min(at, now.knownAt) - now.call.at } : undefined,
     passed, idle: at - since,
