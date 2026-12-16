@@ -245,6 +245,8 @@ test('a call says whether it ran tests and how they ended, and a turn that was s
     await clock.advance(100)
     const command = String((e as { command?: string }).command)
     if (command === long) return { result: {}, isError: true, text: 'Exit code 1' }
+    // Claude Code moves a long command to the background by itself.
+    if (command.includes('slow')) return { result: { backgroundTaskId: 'task-1' } }
     return { result: { stdout: command.includes('|') ? '# tests 3\n# pass 2\n# fail 1' : '# tests 2\n# pass 2\n# fail 0' } }
   })
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -256,12 +258,14 @@ test('a call says whether it ran tests and how they ended, and a turn that was s
   await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
   await $.tool.call({ tool: 'Bash', command: 'git add -A && git commit -m x && git push' })
   await $.tool.call({ tool: 'Bash', command: 'git push', run_in_background: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin slow' })
+  await $.tool.call({ tool: 'Bash', command: 'npm test -- slow' })
   await clock.advance(600)
   await clock.settle()
-  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown', undefined, undefined])
+  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown', undefined, undefined, undefined, 'unknown'])
   expect(lastSnapshot(sent).trace?.[1]?.test?.ran).toBe(2)
   // The row holds only the command's first git part, so what it did in git is said beside it; a push in the background is not over.
-  expect(lastSnapshot(sent).trace?.map(c => c.git).slice(-2)).toEqual([['commit', 'push'], undefined])
+  expect(lastSnapshot(sent).trace?.map(c => c.git).slice(-4)).toEqual([['commit', 'push'], undefined, undefined, undefined])
   await $.turn.complete({ ...end, turnId: 'm1' } as never)
   await clock.advance(1000)
   // The done gate sends it back: the same turn goes on, with no text of its own.

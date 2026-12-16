@@ -812,6 +812,7 @@ export const register: Register = on => {
     const run = e.tool === 'Skill' ? { skill: String((e as { skill?: unknown }).skill ?? ''), who } : undefined
     if (run) skillRuns.push(run)
     let ran: Awaited<ReturnType<typeof next>> | undefined
+    let taskId: string | undefined
     try {
       ran = await next(e)
     } finally {
@@ -822,7 +823,7 @@ export const register: Register = on => {
       }
       // The rows this call's end writes to are in place first.
       await recorded
-      const taskId = e.tool === 'Bash' ? (ran?.result as { backgroundTaskId?: string } | undefined)?.backgroundTaskId : undefined
+      taskId = e.tool === 'Bash' ? (ran?.result as { backgroundTaskId?: string } | undefined)?.backgroundTaskId : undefined
       const stoppedTask = e.tool === 'TaskStop' && ran !== undefined ? ((e as { task_id?: string; shell_id?: string }).task_id ?? (e as { shell_id?: string }).shell_id) : undefined
       // A call that threw never reports back.
       await Promise.all([
@@ -846,7 +847,7 @@ export const register: Register = on => {
       // That output is shared: an error from one check would mark the others, so it decides only for the last.
       // Several kinds and an error: the command failed, which is a fact; the last kind takes it, unless a test summary there says otherwise. The rest is unknown.
       // A run sent to the background returns before it ends: its row stays running, so it backs no claim and covers no edit.
-      const isBackground = Boolean((e as { run_in_background?: unknown }).run_in_background) || /(?<!&)&\s*$/.test(command)
+      const isBackground = taskId !== undefined || Boolean((e as { run_in_background?: unknown }).run_in_background) || /(?<!&)&\s*$/.test(command)
       const isChain = new Set(found.map(f => f.kind)).size > 1
       const gitDone = command && !failed && !isBackground ? gitSteps(command, output) : []
       const resultOf = (kind: CheckKind): Check['result'] =>
