@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { canReplay, clockMap, frameAt, isRetry, replayOf } from '../../web/src/replay.ts'
+import { canReplay, clockMap, frameAt, isRetry, replayOf, turnNumber } from '../../web/src/replay.ts'
 
 const fixture = () => JSON.parse(readFileSync(new URL('../fixtures/snapshot.json', import.meta.url)))
 
@@ -143,4 +143,11 @@ test('retry and counters follow the observed calls and their owner', () => {
   assert.equal(isRetry(d.events, { ...last.event, call: { ...last.event.call, agentId: 'other' } }), false)
   assert.equal(frameAt(d, d.from + 11000).edits, 0)
   assert.equal(frameAt(d, d.from + 44000).failures, 0)
+})
+
+test('turns count from 1, also while one is running', () => {
+  const turns = [{ isLive: false }, { isLive: true }]
+  assert.equal(turnNumber({ turnCount: 0, turns: [turns[1]] }, 0), 1)
+  assert.equal(turnNumber({ turnCount: 1, turns }, 1), 2)
+  assert.equal(turnNumber({ turnCount: 5, turns: [turns[0]] }, 0), 5)
 })
