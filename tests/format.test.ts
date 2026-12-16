@@ -183,6 +183,10 @@ test('testsOf: failures fixed or named as known are no FAIL; a tally or "still" 
   expect(testsOf('Tests: 1 failed, 4 passed')).toBe('FAIL')
   expect(testsOf('the 2 failing tests still fail')).toBe('FAIL')
   expect(testsOf('Done, but the 2 tests fail on Windows paths.')).toBe('FAIL')
+  expect(testsOf('The suite went from 39 pass / 1 fail (40 tests) to 40 pass / 0 fail.')).toBe(undefined)
+  expect(testsOf('It was 296 pass / 2 fail before the change and 298 pass / 0 fail after it.')).toBe(undefined)
+  expect(testsOf('The suite went from 3 failed to 1 failed.')).toBe('FAIL')
+  expect(testsOf('3 failed in a.test.ts, 0 failed in b.test.ts')).toBe('FAIL')
 })
 
 test('outcomeOf counts errors as failures', () => {

@@ -158,13 +158,15 @@ const ANSWER_FAIL = /\b([1-9]\d*)\s+(?:tests?\s+)?fail(?:ed|ing)?\b/gi
 const FIXED_BEFORE = /\b(?:fix(?:ed|es)?|resolved|repaired|addressed)\s+(?:\w+\s+){0,2}$/i
 // "The 3 failing cases" describes known ones; "the 2 tests fail" says they fail now.
 const NAMED_BEFORE = /\b(?:the|those|these)\s+(?:\w+\s+){0,2}$/i
+// "went from 1 fail to 0 fail", "2 fail before the change and 0 fail after it": the first count is the old one.
+const GONE_AFTER = /\b(?:to|before)\b.*\b0\s+(?:tests?\s+)?fail/i
 
 function failsIn(text: string): boolean {
   return text.split(/[.;!?\n]/).some(clause => {
     const isStill = /\bstill\b|\bremain/i.test(clause)
     return [...clause.matchAll(ANSWER_FAIL)].some(m => {
       const before = clause.slice(0, m.index)
-      const isKnown = FIXED_BEFORE.test(before) || (/fail(?:ed|ing)$/i.test(m[0]) && NAMED_BEFORE.test(before))
+      const isKnown = FIXED_BEFORE.test(before) || GONE_AFTER.test(clause.slice(m.index + m[0].length)) || (/fail(?:ed|ing)$/i.test(m[0]) && NAMED_BEFORE.test(before))
       return isStill || !isKnown
     })
   })
