@@ -24,6 +24,12 @@ const shots = [
   ['narrow', 'dark', 620],
   ['palette', 'dark', 1440, page => page.keyboard.press('Control+k')],
   ['replay', 'dark', 1024, async page => {
+    const row = page.getByTestId('turn-replay').first()
+    const label = await row.getAttribute('aria-label')
+    await row.click()
+    const opened = await page.locator('.replay header select option:checked').innerText()
+    if (!label.endsWith(opened.split(' · ')[0])) problems.push(`replay: ${label} opened ${opened}`)
+    await page.keyboard.press('Escape')
     await page.getByTestId('replay-toggle').click()
     const desk = page.locator('.replay .desk')
     await desk.waitFor()

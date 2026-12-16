@@ -13,9 +13,9 @@ import { Desk } from './Desk.tsx'
 import './replay.css'
 
 // Keep the original snapshot reference while the live store receives replacements.
-export const Replay = memo(function Replay({ s }: { s: WebSnapshot }) {
+export const Replay = memo(function Replay({ s, turn: first }: { s: WebSnapshot; turn?: number }) {
   const turns = useMemo(() => s.turns.map((_, i) => i).filter(i => canReplay(s, i)).reverse(), [s])
-  const [turn, choose] = useState(turns[0]!)
+  const [turn, choose] = useState(first ?? turns[0]!)
   const data = useMemo(() => replayOf(s, turn), [s, turn])
   return data ? <Player key={turn} data={data} s={s} turn={turn} turns={turns} choose={choose} /> : null
 })

@@ -156,7 +156,7 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
           {!isReviewDemo && st.mode === 'live' && live && canReplay(live) && (
-            <button type="button" className="icon-btn whitespace-nowrap" aria-label={replayLabels(live.lang).title} title={replayLabels(live.lang).title} data-testid="replay-toggle" onClick={() => set({ replay: live })}>
+            <button type="button" className="icon-btn whitespace-nowrap" aria-label={replayLabels(live.lang).title} title={replayLabels(live.lang).title} data-testid="replay-toggle" onClick={() => set({ replay: { s: live } })}>
               <Clapperboard size={14} aria-hidden /><span className="max-md:hidden">{replayLabels(live.lang).title}</span>
             </button>
           )}

@@ -216,7 +216,7 @@ export function App() {
       </main>
       </div>
       <Palette s={s} p={p} sections={sections} />
-      {st.replay && <Replay s={st.replay} />}
+      {st.replay && <Replay {...st.replay} />}
       <CallDetail l={l} s={s} />
       {st.notice ? <div className={`notice ${st.notice.isBad ? 'bad' : ''}`} role="status" data-testid="notice">{st.notice.text}</div> : null}
     </>
