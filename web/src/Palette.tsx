@@ -10,7 +10,7 @@ import { sessionNames } from './format.ts'
 import { fill } from './kpi.ts'
 import type { Page } from './labels.ts'
 import { jumpTo, type Section } from './Nav.tsx'
-import { chooseView, notify, pick, requestPane, set, setTheme, setView, useStore } from './store.ts'
+import { chooseView, notify, openSession, pick, requestPane, set, setMode, setTheme, setView, useStore } from './store.ts'
 
 export async function copyText(text: string, done: string): Promise<void> {
   try {
@@ -43,9 +43,10 @@ export function Palette({ s, p, sections }: { s: WebSnapshot | undefined; p: Pag
           <Command.Item onSelect={run(() => setTheme('dark'))}><Moon size={14} aria-hidden />{p.themeDark}</Command.Item>
           <Command.Item onSelect={run(() => setTheme('light'))}><Sun size={14} aria-hidden />{p.themeLight}</Command.Item>
         </Command.Group>
-        {st.sessions.size > 1 ? (
+        {st.sessions.size > 0 ? (
           <Command.Group heading={p.sessions}>
-            {[...sessionNames(st.sessions)].map(([id, name]) => <Command.Item key={id} value={`${id} ${name}`} onSelect={run(() => pick(id))}><SwitchCamera size={14} aria-hidden />{name}</Command.Item>)}
+            {st.mode === 'all' ? null : <Command.Item value={`all ${p.allSessions}`} onSelect={run(() => setMode('all'))}><LayoutGrid size={14} aria-hidden />{p.allSessions}</Command.Item>}
+            {st.sessions.size > 1 ? [...sessionNames(st.sessions)].map(([id, name]) => <Command.Item key={id} value={`${id} ${name}`} onSelect={run(() => (st.mode === 'all' ? openSession(id) : pick(id)))}><SwitchCamera size={14} aria-hidden />{name}</Command.Item>) : null}
           </Command.Group>
         ) : null}
         {st.views.views.length ? (
