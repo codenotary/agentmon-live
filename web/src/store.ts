@@ -39,9 +39,9 @@ export type { Trend } from './sessions.ts'
 // `indexes` holds every project read, for the overview across them; `index` is the one shown.
 export type Review = { repos: RepoItem[] | null; repoId: string; index: ReviewIndex | null; indexes: Record<string, ReviewIndex>; period: string; isLoading: boolean; isFailed: boolean }
 export type Mode = 'live' | 'all' | 'review'
-// The address keeps the page: `#sessions` is every session, `#review` the review, anything else one session.
-const MODE_HASH: Record<Mode, string> = { live: '', all: '#sessions', review: '#review' }
-export const modeOfHash = (hash: string): Mode => (hash === MODE_HASH.review ? 'review' : hash === MODE_HASH.all ? 'all' : 'live')
+// The address keeps the page: none is every session, the first page anyone sees; `#review` the review; anything else one session (`#session`, a section link, a Kiro tab's `#kiro=`). `#sessions`, the older address of every session, still leads there.
+const MODE_HASH: Record<Mode, string> = { live: '#session', all: '', review: '#review' }
+export const modeOfHash = (hash: string): Mode => (hash === MODE_HASH.review ? 'review' : hash === '' || hash === '#' || hash === '#sessions' ? 'all' : 'live')
 export type State = SessionState & {
   isDown: boolean
   // The server took this browser for another account's.
@@ -102,7 +102,7 @@ let state: State = {
   isPaletteOpen: false,
   views: { views: [], active: '' },
   viewName: load(VIEW_KEY) ?? '',
-  mode: typeof location !== 'undefined' ? modeOfHash(location.hash) : 'live',
+  mode: typeof location !== 'undefined' ? modeOfHash(location.hash) : 'all',
   review: { repos: null, repoId: load(REPO_KEY) ?? '', index: null, indexes: {}, period: '', isLoading: false, isFailed: false },
 }
 const listeners = new Set<() => void>()
@@ -317,7 +317,7 @@ const setReview = (patch: Partial<Review>) => set({ review: { ...state.review, .
 
 // The address keeps the page, so a reload or a link from `/agentmon review` opens it.
 export function setMode(mode: State['mode']): void {
-  if (isReviewDemo && mode === 'live') return
+  if (isReviewDemo && mode !== 'review') return
   if (mode === state.mode) return
   history.replaceState(null, '', location.pathname + location.search + MODE_HASH[mode])
   set({ mode })

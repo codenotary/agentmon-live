@@ -1,10 +1,12 @@
 import NumberFlow from '@number-flow/react'
+import { Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { dur, time, usdText } from '../format.ts'
 import { activityOf, fleetOf, lookOf, mixOf, nameOf, routesOf, paceWord, pushSample, rateOf, tickerOf, type Fleet as FleetData, type Look, type Pace, type Sample, type TickerItem, type WorkKind } from '../fleet.ts'
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
+import { cuesOf, newHeard, Player } from '../sound.ts'
 import { openSession, useStore, useTick } from '../store.ts'
 import { FleetFlow } from './FleetFlow.tsx'
 
@@ -12,6 +14,7 @@ import { FleetFlow } from './FleetFlow.tsx'
 const SAMPLE_MS = 5000
 const SAMPLES = 360
 const TICKER_MS = 7000
+const SOUND_KEY = 'agentmon-live-sound'
 
 const hhmm = (at: number) => time(at).slice(0, 5)
 
@@ -157,11 +160,41 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const shown = f.rows.find(r => r.id === picked) ?? f.stops[0]?.row ?? list[0]
   const now = Date.now()
 
+  // Sound, off until someone turns it on; the choice is kept in this browser.
+  const [isSound, setSound] = useState(() => localStorage.getItem(SOUND_KEY) === 'on')
+  const player = useRef<Player>(undefined)
+  const heard = useRef(newHeard())
+  useEffect(() => {
+    if (!isSound) return
+    const pl = new Player()
+    pl.start()
+    player.current = pl
+    heard.current = newHeard()
+    return () => {
+      pl.stop()
+      player.current = undefined
+    }
+  }, [isSound])
+  useEffect(() => {
+    if (!player.current) return
+    const looks = new Map(f.rows.filter(r => !r.isOld).map(r => [r.id, lookOf(r)]))
+    player.current.play(cuesOf(heard.current, sessions, quiet, looks))
+    player.current.setHum(isDown ? 0 : lastMinute)
+  }, [f, isSound]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleSound = () => {
+    localStorage.setItem(SOUND_KEY, isSound ? 'off' : 'on')
+    setSound(!isSound)
+  }
+
   return (
     <div className="fleet fade-in" data-testid="fleet">
       <header className="fleet-head">
         <span className="fleet-live" data-down={isDown || undefined}><i aria-hidden />{isDown ? p.noSignal : p.allLive}</span>
         <h1 className="fleet-title">{p.allSessions}</h1>
+        <button type="button" className="fleet-sound" data-testid="fleet-sound" aria-pressed={isSound} title={p.allSoundHint} onClick={toggleSound}>
+          {isSound ? <Volume2 size={15} aria-hidden /> : <VolumeX size={15} aria-hidden />}
+          <span>{isSound ? p.allSoundOn : p.allSoundOff}</span>
+        </button>
         <Clock lang={lang} resetsAt={f.quotaResetsAt} p={p} />
       </header>
       <div className="fleet-grid">

@@ -77,7 +77,7 @@ Installing asks nothing. Ask Claude in chat ("hide the usage box", "switch Agent
 
 ### Web view
 
-The same session in a browser, with the room a terminal lacks. The top bar shows the mod's version and commit, as the pane's header does. Open it with `o`, `/agentmon open`, or the link in the pane's header. It follows your language and starts in the dark theme; its button switches to your system's setting or to light.
+The same session in a browser, with the room a terminal lacks. The top bar shows the mod's version and commit, as the pane's header does. Open it with `o`, `/agentmon open`, or the link in the pane's header. It opens on All sessions (below); pick a session there, or in the session list, for its own page. It follows your language and starts in the dark theme; its button switches to your system's setting or to light.
 
 - **Top bar:** beside the session, the last done gate result of this prompt, with its reason on hover, and its attention score ("Needs you 62%") with the reasons on hover. The session list and each row of the turn clock show the score too.
 - **Keys:** `j` and `k` move across table rows, `g` then `o`, `c`, `v`, `a`, `f` or `l` goes to a section, `/` to the log's search.
@@ -173,7 +173,7 @@ ssh -L 47311:127.0.0.1:47311 <user>@<host>
 
 ### All sessions
 
-**All sessions** in the web view's top bar, its entry in the session list, or the command palette puts every listed session on one page; the address (`#sessions`) keeps it over a reload. Double-click a session on the map or in the list, or pick one in the session list, to open that session's own page.
+**All sessions** is the page the web view opens on. Its entry heads the session list, and the command palette and a button in the top bar of a session's page lead back to it, as does **Live sessions** on the Review page. Its address has no `#`; a session's page is `#session`, and the older `#sessions` still leads here. Double-click a session on the map or in the list, or pick one in the session list, to open that session's own page.
 
 - **The map:** the kinds of tool sit on a ring at the edge (shell, edits, reading, subagents, web, MCP, other), lit when some session used them in the last 10 minutes. Each session is a ring inside, in its state's colour: teal while it works, amber while it waits for you, coral with an urgent item, grey when idle, faded with `no signal`. A ring pulses while its session works or needs you, and its subagents show as violet points around it. Each ring names its project folder (a worktree counts as its project; the branch is added when two share a project) and its state, with how long it has waited. A session sits nearer the middle the more it needs you; its bearing follows its id, so it stays put as others come and go.
 - **The routes** run from each session to each kind of tool it used in the last 10 minutes, coloured as in the bar on the right, coral when a call along it failed. While its last call is under 3 minutes old, points run along it, more for more calls, faster while the session works.
@@ -183,6 +183,7 @@ ssh -L 47311:127.0.0.1:47311 <user>@<host>
 - **Where the work goes:** the calls of the last 10 minutes split by kind: shell, edits, reading (Read, Grep, Glob), subagents, web, MCP and other, each named below its part, with a sentence on how many calls, sessions and failures that was.
 - **Sessions:** each with a dot in its state's colour (working, waiting, needs a look, idle, `no signal`), its model, state and subagents, and what it has spent, running up to each new figure like a meter, never past it. Above the list, what they have spent together and dollars a minute once the page has seen 20 seconds; both start afresh with each page load. A session that reports credits instead of cost adds nothing to the sum. Click a session to see below the list what it does or what needs you, with a link that opens it; double-click opens it straight away.
 - **The line at the bottom** names the first session that waits for you, else the first with an urgent item, else how many sessions work; then, in turn, the newest open items across the sessions from the last half hour, with their time.
+- **Sound**, off until you turn it on with the button beside the clock (the browser keeps the choice): each new call plays a soft note, pitched by its kind of tool on one pentatonic scale, an octave up and softer from a subagent; a failed call knocks; a session that starts to wait for you rings a rising chime, an urgent item two falling tones, and a session that finishes its work a soft chord. Under it a low hum grows louder and brighter with the calls a minute, so a busy grid sounds busy. A snapshot plays at most 16 notes, the newest, spread over a second; the first snapshot of a session after the page opens, or after sound is turned on, plays none. A page reloaded with sound on starts at your first click or key, as browsers allow sound only then.
 - With reduced motion set, the map holds still: the points stay put and the rings stop pulsing. The top bar leaves out one session's model and done gate here. With the server gone, every session reads `no signal`.
 
 ### Project review
