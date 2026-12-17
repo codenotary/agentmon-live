@@ -205,6 +205,8 @@ The waterfall shows every call in that time, nested under the agent that made it
 
 ![Turn waterfall, Events, Running now and where each turn went](docs/web/overview.png)
 
+Open **Replay** in the top bar or command palette, or from a turn under **Where each turn went**. Pick a turn and watch up to 30 seconds of highlights: a robot moves between the files Claude opens, the commands it runs and the MCP servers it plugs into, small robots leave for the subagents it starts and come back with their result, and commits pile up until a push takes them away, with the test result and the done gate beside them. Follow a failed call through the gate decision and retry, or scrub the original timeline to inspect the evidence. Replay uses a partial snapshot in your browser.
+
 ### Tool calls
 
 Every tool call, sortable, with filters by tool (one per MCP server), by agent and for failures. Click a row for its details. Insights lists the slowest calls, the largest results and approvals asked more than once.

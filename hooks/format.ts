@@ -1,4 +1,4 @@
-import type { CheckKind } from '../types'
+import type { CheckKind, GitStep } from '../types'
 import { cfg } from './state'
 
 // `git status`, `cd x && git push`, `git -C dir log`: the git part of a shell command, else undefined.
@@ -158,13 +158,15 @@ const ANSWER_FAIL = /\b([1-9]\d*)\s+(?:tests?\s+)?fail(?:ed|ing)?\b/gi
 const FIXED_BEFORE = /\b(?:fix(?:ed|es)?|resolved|repaired|addressed)\s+(?:\w+\s+){0,2}$/i
 // "The 3 failing cases" describes known ones; "the 2 tests fail" says they fail now.
 const NAMED_BEFORE = /\b(?:the|those|these)\s+(?:\w+\s+){0,2}$/i
+// "went from 1 fail to 0 fail", "2 fail before the change and 0 fail after it": the first count is the old one.
+const GONE_AFTER = /\b(?:to|before)\b.*\b0\s+(?:tests?\s+)?fail/i
 
 function failsIn(text: string): boolean {
   return text.split(/[.;!?\n]/).some(clause => {
     const isStill = /\bstill\b|\bremain/i.test(clause)
     return [...clause.matchAll(ANSWER_FAIL)].some(m => {
       const before = clause.slice(0, m.index)
-      const isKnown = FIXED_BEFORE.test(before) || (/fail(?:ed|ing)$/i.test(m[0]) && NAMED_BEFORE.test(before))
+      const isKnown = FIXED_BEFORE.test(before) || GONE_AFTER.test(clause.slice(m.index + m[0].length)) || (/fail(?:ed|ing)$/i.test(m[0]) && NAMED_BEFORE.test(before))
       return isStill || !isKnown
     })
   })
@@ -283,6 +285,18 @@ function partsOf(command: string): { blank: string; parts: { head: string; part:
   return { blank, parts }
 }
 
+const GIT_STEP = /^(?:git\s+(?:-[cC]\s+(?:"[^"]*"|'[^']*'|[^\s"']\S*)\s+|-(?![cC]\s)\S+\s+)*(commit(?!.*\s--amend(?=\s|$))|push(?!.*\s(?:--delete|-d|--dry-run|-n)(?=\s|$)))|gh\s+(pr)\s+create)(?=\s|$)/
+const GIT_REFUSED = /^\s*!\s*\[(?:remote )?rejected\]|^error: failed to push|^fatal: |^Everything up-to-date|nothing to commit|nothing added to commit|no changes added to commit/m
+
+// The commits, pushes and new pull requests of a command that ended well, in its order. Past a pipe its exit status says nothing, so git's own words decide.
+export function gitSteps(command: string, output: string): GitStep[] {
+  if (GIT_REFUSED.test(output)) return []
+  return partsOf(command).parts.flatMap(p => {
+    const m = GIT_STEP.exec(p.head)
+    return m ? [(m[1] ?? m[2]) as GitStep] : []
+  }).slice(0, 20)
+}
+
 // A pipe hides the check's own exit status unless pipefail is set, so success there is only `unknown`.
 // `||` turns a failure into exit 0 the same way, and so does a command after `;` or a newline: the shell reports the last one.
 export function hidesExit(command: string): boolean {
@@ -330,14 +344,18 @@ const FOCUS_FLAG = /^(?:-t|--testNamePattern|--test-name-pattern|--grep|-g|-k|-r
 
 export type TestScope = { dir: string; pkg?: string; isFocused: boolean }
 
+const enter = (dir: string, to: string) => (dir === UNKNOWN_DIR || /^~|[$`]/.test(to) ? UNKNOWN_DIR : joinPath(dir, to))
+
+// Where a shell that starts in `shellDir` stands once the command's own `cd`s ran.
+export const dirAfter = (command: string, shellDir: string) =>
+  [...command.matchAll(/(?:^|&&|;|\n|\()\s*(?:cd|pushd)\s+([^\s;&|)]+)/g)].reduce((dir, m) => enter(dir, m[1]!.replace(/^['"]|['"]$/g, '')), shellDir)
+
 // Where the test part of `command` runs from `shellDir`: a `cd`, `--prefix`, workspace, path argument or name filter narrows it.
 // `from` is where to look for `part`, so a repeated `npm test` takes the `cd` before its own place.
 export function testScope(command: string, part: string, shellDir: string, from = 0): TestScope {
   // shortcut: whitespace tokens and plain paths only, a runner's own config (`projects`, `testMatch`) is not read; upgrade when a project's runs are misplaced.
-  let dir = shellDir
-  const go = (to: string) => (dir = dir === UNKNOWN_DIR || /^~|[$`]/.test(to) ? UNKNOWN_DIR : joinPath(dir, to))
-  const at = Math.max(0, command.indexOf(part, from))
-  for (const m of command.slice(0, at).matchAll(/(?:^|&&|;|\n|\()\s*(?:cd|pushd)\s+([^\s;&|)]+)/g)) go(m[1]!.replace(/^['"]|['"]$/g, ''))
+  let dir = dirAfter(command.slice(0, Math.max(0, command.indexOf(part, from))), shellDir)
+  const go = (to: string) => (dir = enter(dir, to))
   const words = part.split(/\s+/).map(w => w.replace(/^['"]|['"]$/g, ''))
   const pkgFlag = PKG_FLAG[words[0] ?? '']
   let pkg: string | undefined

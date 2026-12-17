@@ -297,12 +297,17 @@ test('ensure moves past a port an outgoing connection holds as its source', asyn
   const out = connect(peer.address().port, '127.0.0.1')
   await new Promise(done => out.once('connect', done))
   const held = out.localPort
+  // Linux refuses a listener on such a port, macOS allows one, so there the first port serves.
+  const isRefused = await new Promise(done => {
+    const test = createServer().once('error', () => done(true))
+    test.listen(held, '127.0.0.1', () => test.close(() => done(false)))
+  })
   const env = { ...process.env, AGENTMON_WEB_TTL_MS: '500', AGENTMON_WEB_IDLE_MS: '500', AGENTMON_WEB_SWEEP_MS: '100' }
   const r = spawnSync(process.execPath, [WEB, 'ensure', String(held)], { env, encoding: 'utf8', timeout: 8000 })
   out.destroy()
   peer.close()
   assert.equal(r.status, 0)
-  assert.ok(JSON.parse(r.stdout).port > held)
+  assert.equal(JSON.parse(r.stdout).port > held, isRefused)
 })
 
 test('three sessions starting at once share one server on one port', async () => {

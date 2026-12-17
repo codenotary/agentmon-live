@@ -46,6 +46,10 @@ test('a call shows the command the shell got, fails on its exit status, and runs
     ['shell', 'npm run lint', false],
   ])
   assert.deepEqual(s.active.map(a => [a.id, a.what]), [['call_5', 'npm run lint']])
+  const [a, b] = ['/home/dev/github/demo/src/a.ts', '/home/dev/github/demo/src/b.ts']
+  assert.deepEqual(s.trace.map(c => [c.kind, c.files, c.test?.result]), [
+    ['execute', undefined, 'failed'], ['read', [a], undefined], ['edit', [a, b], undefined], [undefined, undefined, undefined], ['execute', undefined, 'failed'], ['execute', undefined, undefined],
+  ])
 })
 
 test('a script handed back while its command runs passes no check: the exit status that comes later decides', () => {
@@ -64,6 +68,18 @@ test('files, tokens, context and limits come from what Codex reports', () => {
   assert.deepEqual(usage, { rate: [{ kind: 'five_hour', pct: 12, resetsAt: 1794400000000 }, { kind: 'seven_day', pct: 40, resetsAt: 1794900000000 }], ctxTokens: 50000, ctxWindow: 200000, ctxPct: 25 })
   // gpt-6.1-sol at list price: 400 fresh input, 600 cached, 50 output.
   assert.ok(Math.abs(usd - (400 * 2 + 600 * 0.1 + 50 * 10) / 1e6) < 1e-12, String(usd))
+})
+
+test('a folder that was searched or listed is no file that was read', () => {
+  const stamp = sec => new Date(Date.parse('2026-11-10T10:00:00Z') + sec * 1000).toISOString()
+  const ran = (id, command, parsed_cmd) => [
+    { timestamp: stamp(91), type: 'response_item', payload: { type: 'custom_tool_call', call_id: id, name: 'exec', input: 'x' } },
+    { timestamp: stamp(92), type: 'event_msg', payload: { type: 'item_completed', item: { type: 'CommandExecution', command: ['zsh', '-lc', command], cwd: '/w', parsed_cmd, status: 'completed', exit_code: 0 } } },
+    { timestamp: stamp(93), type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: id, output: 'ok' } },
+  ]
+  const more = [{ timestamp: stamp(90), type: 'event_msg', payload: { type: 'task_started' } }, ...ran('s', 'rg foo src', [{ type: 'search', path: 'src' }]), ...ran('r', 'rg foo src; cat a.ts', [{ type: 'search', path: 'src' }, { type: 'read', path: 'a.ts' }])]
+  const s = foldRollout([...entries, ...more], Date.parse(stamp(95))).snapshot
+  assert.deepEqual(['s', 'r'].map(id => s.trace.find(c => c.id === id)).map(c => [c.kind, c.files]), [['read', undefined], ['read', ['/w/a.ts']]])
 })
 
 test('a turn is priced by the longest model name its model starts with, and an unknown model costs nothing', () => {

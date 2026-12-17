@@ -1,5 +1,8 @@
 import * as Select from '@radix-ui/react-select'
-import { Fragment, useMemo } from 'react'
+import { Clapperboard } from 'lucide-react'
+import { replayLabels } from './replayLabels.ts'
+import { canReplay } from './replay.ts'
+import { Fragment, useLayoutEffect, useMemo, useRef } from 'react'
 import { Activity, BookOpen, Check, ChevronDown, Command, LayoutGrid, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
 
 import type { WebSnapshot } from '../../types/index'
@@ -148,9 +151,19 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
   const gate = currentGate(live)
   const themeLabel = { auto: p.themeAuto, dark: p.themeDark, light: p.themeLight }[st.theme]
   const ThemeIcon = { auto: Monitor, dark: Moon, light: Sun }[st.theme]
+  // The bar takes as many rows as its content needs; the side navigation and the section links start below it.
+  const bar = useRef<HTMLElement>(null)
+  const fit = () => bar.current && document.documentElement.style.setProperty('--bar', `${bar.current.offsetHeight}px`)
+  // At each draw too: the first one scrolls to a link's section before the observer reports.
+  useLayoutEffect(() => void fit())
+  useLayoutEffect(() => {
+    const seen = new ResizeObserver(fit)
+    seen.observe(bar.current!)
+    return () => seen.disconnect()
+  }, [])
   return (
-    <header className="z-30 border-b border-line bg-header lg:sticky lg:top-0">
-      <div className="flex flex-wrap items-center gap-x-4 lg:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
+    <header ref={bar} className="z-30 border-b border-line bg-header lg:sticky lg:top-0">
+      <div className="flex flex-wrap items-center gap-x-4 xl:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
         <span className="font-display text-[15px] font-extrabold whitespace-nowrap">AgentMon Live</span>
         {live?.build ? <span className="font-mono text-[11px] whitespace-nowrap text-ink-3" data-testid="build">{live.build}</span> : null}
         {/* One session's state; the page of all sessions shows each in its list, and only a lost connection here. */}
@@ -165,8 +178,13 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
         {s && st.sessions.size > 1 ? <SessionPicker s={s} p={p} sessions={st.sessions} /> : s ? <span className="min-w-0 font-mono text-xs text-ink-2 [overflow-wrap:anywhere] lg:truncate">{whereOf(s)}</span> : null}
         {gate ? <span className={`font-mono text-[11px] whitespace-nowrap ${gate.ok ? 'text-good' : 'text-warn'}`} title={gate.text || undefined} data-testid="gate-chip">{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</span> : null}
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
-        <div className="ml-auto flex min-w-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
+          {!isReviewDemo && st.mode === 'live' && live && canReplay(live) && (
+            <button type="button" className="icon-btn whitespace-nowrap" aria-label={replayLabels(live.lang).title} title={replayLabels(live.lang).title} data-testid="replay-toggle" onClick={() => set({ replay: { s: live } })}>
+              <Clapperboard size={14} aria-hidden /><span className="max-md:hidden xl:max-2xl:hidden">{replayLabels(live.lang).title}</span>
+            </button>
+          )}
           {isReviewDemo || isAll || !s ? null : <button type="button" className="icon-btn whitespace-nowrap" title={p.allHint} data-testid="all-toggle" onClick={() => setMode('all')}><LayoutGrid size={13} aria-hidden /><span className="max-sm:hidden">{p.allSessions}</span></button>}
           {isReviewDemo ? null : st.mode === 'review' ? (
             <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('all')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>

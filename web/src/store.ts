@@ -56,6 +56,7 @@ export type State = SessionState & {
   theme: Theme
   call: Detail | null
   isPaletteOpen: boolean
+  replay?: { s: WebSnapshot; turn?: number }
   // The view files the server read, and the one on screen ('' for the default page).
   views: ViewList
   viewName: string

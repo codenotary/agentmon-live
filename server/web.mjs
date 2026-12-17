@@ -528,14 +528,6 @@ function askToQuit(port, boot, token) {
   })
 }
 
-// Whether a server could start on the port: Linux hands out 32768 and up to outgoing connections, and one that holds the port refuses a probe yet blocks a listener.
-const canListen = port =>
-  new Promise(resolve => {
-    const test = createServer()
-    test.once('error', () => resolve(false))
-    test.listen(port, '127.0.0.1', () => test.close(() => resolve(true)))
-  })
-
 // Detached with no pipes: the mod's `$.process.run` waits for this process's output to close, and the server outlives the session.
 async function ensure(startPort, isOpen) {
   const mine = stampOfFiles()
@@ -564,14 +556,17 @@ async function ensure(startPort, isOpen) {
       }
     }
     if (found.state === 'free') {
-      if (!(await canListen(port))) continue
       const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', String(port), ...(isOpen ? ['--open'] : [])], { detached: true, stdio: 'ignore', windowsHide: true })
       child.unref()
       // Two sessions starting together: the loser's server exits on the taken port, and this probe finds the winner's.
-      for (let i = 0; i < 60 && found.state === 'free'; i += 1) {
+      let hasQuit = false
+      for (let i = 0; i < 60 && found.state === 'free' && !hasQuit; i += 1) {
         await new Promise(done => setTimeout(done, 50))
+        hasQuit = child.exitCode !== null
         found = await probe(port)
       }
+      // Ours quit and nobody answers: Linux gives 32768 and up to outgoing connections, and one that holds the port refuses a probe yet blocks a listener.
+      if (found.state === 'free' && hasQuit) continue
       // Still free: our server is slow to start, not refused. Trying the next port would start a second one beside it; the session retries.
       if (found.state === 'free') return 1
     }

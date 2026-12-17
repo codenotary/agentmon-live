@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { brief, describe, dropHeredocs, failLine, findCheck, findChecks, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
+import { brief, describe, dropHeredocs, failLine, findCheck, findChecks, gitSteps, isNewer, mask, outcomeOf, percent, testsOf } from '../hooks/format'
 import { bump } from '../hooks/insights'
 
 test('findCheck on a 200 KB command of unterminated heredocs stays fast', () => {
@@ -73,6 +73,22 @@ test('findCheck recognizes RSpec, PHPUnit and Mix test commands', () => {
   for (const command of ['rspec-helpers', 'bundle exec rspec-helpers', 'vendor/bin/phpunit-helper', 'mix test.watch']) {
     expect(findCheck(command)).toBeUndefined()
   }
+})
+
+test('gitSteps lists what a command did in git, unless git says it refused', () => {
+  expect(gitSteps('cd x && git add -A && git -c user.name=t commit -qm "a; git push" && git push origin main 2>&1 | tail -1', 'main -> main')).toEqual(['commit', 'push'])
+  expect(gitSteps('git commit -m a; git -C /w commit -m b; gh pr create --fill', '')).toEqual(['commit', 'commit', 'pr'])
+  expect(gitSteps("git commit -F - <<'EOF'\nFix it\n\ngit push\nEOF", '')).toEqual(['commit'])
+  expect(gitSteps('echo "git commit" && git commit-tree x && git log --grep commit && gh pr view 3', '')).toEqual([])
+  // One way to read each option, or a command with many `-c` would hold the session for seconds.
+  const startedAt = performance.now()
+  for (const option of ['-c ', '-c -a ', '-c "-a ', "-c '-a ", '-a ']) expect(gitSteps(`git ${option.repeat(2000)}x`, '')).toEqual([])
+  expect(performance.now() - startedAt).toBeLessThan(1000)
+  // Taking a branch away sends no commit anywhere, and an amended commit is no new one.
+  expect(gitSteps('git push origin --delete old && git push -n && git commit --amend --no-edit && git push -q origin fix-n', '')).toEqual(['push'])
+  expect(gitSteps('git commit -m a | cat', 'On branch main\nnothing to commit, working tree clean')).toEqual([])
+  expect(gitSteps('git push | tail', ' ! [rejected]  main -> main (fetch first)\nerror: failed to push some refs')).toEqual([])
+  expect(gitSteps('git push 2>&1 | tail -1', 'Everything up-to-date')).toEqual([])
 })
 
 test('findChecks lists every check in command order', () => {
@@ -167,6 +183,10 @@ test('testsOf: failures fixed or named as known are no FAIL; a tally or "still" 
   expect(testsOf('Tests: 1 failed, 4 passed')).toBe('FAIL')
   expect(testsOf('the 2 failing tests still fail')).toBe('FAIL')
   expect(testsOf('Done, but the 2 tests fail on Windows paths.')).toBe('FAIL')
+  expect(testsOf('The suite went from 39 pass / 1 fail (40 tests) to 40 pass / 0 fail.')).toBe(undefined)
+  expect(testsOf('It was 296 pass / 2 fail before the change and 298 pass / 0 fail after it.')).toBe(undefined)
+  expect(testsOf('The suite went from 3 failed to 1 failed.')).toBe('FAIL')
+  expect(testsOf('3 failed in a.test.ts, 0 failed in b.test.ts')).toBe('FAIL')
 })
 
 test('outcomeOf counts errors as failures', () => {

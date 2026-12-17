@@ -260,8 +260,8 @@ button.wf-row:hover { background: var(--surface-2); }
 .nav-count.bad { background: var(--bad); color: #fff; }
 .nav-count.warn { background: var(--warn); color: #fff; }
 @media (min-width: 1024px) {
-  .section { scroll-margin-top: 69px; }
-  .side-nav { order: 2; top: 53px; flex: none; flex-direction: column; align-self: flex-start; width: 245px; height: calc(100vh - 53px); padding: 18px 12px; overflow-y: auto; border-bottom: 0; border-left: 1px solid var(--line); background: var(--surface-1); mask-image: none; }
+  .section { scroll-margin-top: calc(var(--bar, 53px) + 16px); }
+  .side-nav { order: 2; top: var(--bar, 53px); flex: none; flex-direction: column; align-self: flex-start; width: 245px; height: calc(100vh - var(--bar, 53px)); padding: 18px 12px; overflow-y: auto; border-bottom: 0; border-left: 1px solid var(--line); background: var(--surface-1); mask-image: none; }
 }
 
 /* The event feed: a rail with one mark per event. */

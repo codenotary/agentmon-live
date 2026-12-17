@@ -16,6 +16,7 @@ export type TurnClock = {
   prompt?: string
   // The turn began after the prompt cache had expired.
   isCold?: boolean
+  isContinued?: boolean
 }
 
 export function newClock(now: number, inTurn: boolean): TurnClock {
@@ -44,5 +45,5 @@ export function book(c: TurnClock, now: number) {
 }
 
 export function snapshot(c: TurnClock): TurnTime {
-  return { startedAt: c.startedAt, wallMs: c.since - c.startedAt, buckets: { ...c.buckets }, steps: c.steps, ctxStart: c.ctxStart, ctxEnd: c.ctxEnd, mode: clockMode(c), since: c.since, ...(c.prompt === undefined ? {} : { prompt: c.prompt }), ...(c.isCold ? { isCold: true } : {}) }
+  return { startedAt: c.startedAt, wallMs: c.since - c.startedAt, buckets: { ...c.buckets }, steps: c.steps, ctxStart: c.ctxStart, ctxEnd: c.ctxEnd, mode: clockMode(c), since: c.since, ...(c.isContinued ? { isContinued: true } : {}), ...(c.prompt === undefined ? {} : { prompt: c.prompt }), ...(c.isCold ? { isCold: true } : {}) }
 }

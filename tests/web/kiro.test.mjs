@@ -41,7 +41,7 @@ test('a crew log folds into a snapshot with every required key', () => {
   assert.deepEqual([s.v, s.session.id, s.session.cwd, s.build, s.main.model], [1, SID, '/home/dev/github/demo', `Kiro Crew · kirocrew · AgentMon ${VERSION}`, 'fable'])
   assert.equal(s.turnCount, 1)
   assert.deepEqual([s.turns[0].wallMs, s.turns[0].buckets.shell, s.turns[0].isLive, s.turns[0].prompt], [17292, 4064, undefined, 'how many lines of code?'])
-  assert.deepEqual(s.trace, [{ id: 'toolu_014mx5RXWRkSGwzJQgXdAoef', at: 1794295529058, who: 'main session', tool: 'execute', what: '', ms: 4064 }])
+  assert.deepEqual(s.trace, [{ id: 'toolu_014mx5RXWRkSGwzJQgXdAoef', at: 1794295529058, who: 'main session', tool: 'execute', what: '', ms: 4064, kind: 'execute' }])
   assert.deepEqual([s.usage.ctxTokens, s.usage.ctxWindow, s.usage.ctxPct], [116379, 1000000, 12])
   assert.deepEqual(s.insights.tokens, { mainIn: 4 + 126494 + 102676, mainOut: 828, mainCached: 126494, agentsIn: 0, agentsOut: 0 })
   assert.deepEqual(s.active, [])
@@ -348,6 +348,8 @@ test('a call whose approval was rejected ran nothing: no check, no edit', () => 
   const fold = decision => foldCrewLog([entries[0], { type: 'turn/started', time: NOW - 100, data: {} }, ...asked('t1', 'execute', NOW - 90, decision), ...asked('e1', 'edit', NOW - 80, decision)], NOW, text).snapshot
   assert.deepEqual([fold('rejected').checks, fold('rejected').files.edited], [[], []])
   assert.deepEqual([fold('approved').checks.map(c => c.result), fold('approved').files.edited], [['ok'], ['/w/a.py']])
+  assert.deepEqual(fold('approved').trace.map(c => [c.kind, c.files, c.test]), [['execute', undefined, { result: 'ok' }], ['edit', ['/w/a.py'], undefined]])
+  assert.deepEqual(fold('rejected').trace.map(c => [c.files, c.test, c.isDenied]), [[undefined, undefined, true], [undefined, undefined, true]])
   // Two calls open: the log does not say which one was rejected, so the check is unknown.
   const both = [
     { type: 'tool/called', time: NOW - 60, data: { call_id: 't1', name: '', kind: 'execute' } },
@@ -542,17 +544,24 @@ test('a cron job shows as a session with a turn per run, a live run open, and le
   assert.equal(live.main.turnLive, true)
 
   writeFileSync(join(dir, 'cron-running/j1.r2.json'), JSON.stringify({ job_id: 'j1', started_at: 1090, pid: process.pid, pid_start: -1 }))
-  assert.deepEqual(kiro.readCron(dir, now + 600_000, 600_000), [])
+  // Only Linux tells a later process with the same pid apart; Kiro Crew writes its start time on every system.
+  assert.equal(kiro.readCron(dir, now + 600_000, 600_000).length, process.platform === 'linux' ? 0 : 1)
   assert.deepEqual(kiro.readCron(join(dir, 'none'), now, 600_000), [])
 })
 
 test('a run file naming pid 0 or -1 is no live run, and a long history is read from its end', () => {
   for (const pid of [0, -1, 'x']) assert.equal(kiro.isAlive(pid), false)
   assert.equal(kiro.isAlive(process.pid), true)
-  assert.equal(kiro.isAlive(process.pid, -1), false)
+  assert.equal(kiro.isAlive(process.pid, -1), process.platform !== 'linux')
   const file = join(mkdtempSync(join(tmpdir(), 'agentmon-tail-')), 'h.jsonl')
   writeFileSync(file, ['{"n":1}', '{"n":2}', '{"n":3}'].join('\n') + '\n')
   const size = readFileSync(file).length
   assert.deepEqual(kiro.lastLines(file, size, 12).map(r => r.n), [3])
   assert.deepEqual(kiro.lastLines(file, size).map(r => r.n), [1, 2, 3])
+})
+
+test('a turn that never reported its end is counted once the next one starts', () => {
+  const at = (time, type) => ({ type, time, data: {} })
+  const { snapshot } = foldCrewLog([entries[0], at(NOW - 90, 'turn/started'), at(NOW - 60, 'turn/started'), at(NOW - 30, 'turn/completed'), at(NOW - 10, 'turn/started')], NOW)
+  assert.deepEqual([snapshot.turns.length, snapshot.turnCount], [3, 2])
 })
