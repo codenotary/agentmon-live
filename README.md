@@ -237,7 +237,7 @@ One searchable stream of your prompts, Claude's answers, tool calls and subagent
 
 ### All sessions
 
-**All sessions** in the top bar puts every running session on one page, for a second screen: how many work, how many wait for you and for how long, what they have spent together, and your 5-hour quota. A tile per session says what it is doing, waiting ones first; a bar shows the mix, cost bars compare the sessions, and one sentence names the first session that needs you. Click a tile to open that session's own page. The address (`#sessions`) keeps the page over a reload.
+**All sessions** in the top bar puts every running session on one live page, for a second screen. On the left a sonar: you at the centre, each session a contact that comes closer the more it needs you. A sweep lights them up in turn; each pass leaves an echo for every tool call since (red when it failed), subagents circle their session, and a session that waits for you pings and draws a line to you. Below it, a card names each session that waits or needs a look, in turn. On the right: how many work, how many wait and for how long, what they have spent and how fast, dials for the 5-hour quota, cache hit and the fullest context, and panels that take turns. A line along the bottom names who needs you, then the newest events. Click a contact to open that session's own page. The address (`#sessions`) keeps the page over a reload; with reduced motion set, the sonar holds still.
 
 ### Your own views
 

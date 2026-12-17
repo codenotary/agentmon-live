@@ -239,8 +239,11 @@ function onTick(fn: () => void): () => void {
   }
 }
 
+// Redraws once a second on the shared timer; the count of ticks so far.
+export const useTick = (): number => useSyncExternalStore(onTick, () => ticks)
+
 export function useClock(s: WebSnapshot): number {
-  useSyncExternalStore(onTick, () => ticks)
+  useTick()
   return clockOf(s)
 }
 

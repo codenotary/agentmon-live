@@ -1,4 +1,5 @@
 import type { WebSnapshot } from '../../types/index'
+import type { FeedEvent } from './events.ts'
 import { callText, firstLine, sessionNames, stateOf } from './format.ts'
 
 // The page across all sessions: who works, who waits for the person, and what it cost. Pure, so its rules can be tested without a browser.
@@ -6,6 +7,10 @@ export type FleetState = 'waiting' | 'active' | 'idle' | 'silent'
 export type FleetRow = {
   id: string
   name: string
+  // The project folder the session works in; a worktree counts as its project.
+  project: string
+  // The short name beside its project on the sonar: the branch, with the id when two share one.
+  label: string
   state: FleetState
   // What it does now, or did last; empty when nothing is known.
   doing: string
@@ -14,26 +19,45 @@ export type FleetRow = {
   model?: string
   usd: number
   ctxPct?: number
+  // Where auto-compaction runs, as a share of the window, when the session reports it.
+  compactAt?: number
   // Needs attention items marked urgent, and the first one's text.
   urgent: number
   need?: string
   // The done gate's attention score for the turn under way.
   score?: number
+  // Subagents running or waiting, and tool calls in flight.
+  agents: number
+  calls: number
   // A session of another version: only its name and folder are sure.
   isOld: boolean
 }
+export type RunningCall = { id: string; session: string; name: string; what: string; startedAt: number; isAgent: boolean }
 export type Fleet = {
   rows: FleetRow[]
   counts: Record<FleetState, number>
   usd: number
   // The plan's 5-hour quota, from the session that reported last: every session of one account shares it.
   quotaPct?: number
+  quotaResetsAt?: number
+  // Input read from the prompt cache across the sessions' main loops.
+  cachePct?: number
   longestWaitMs?: number
+  // Calls in flight, oldest first, as of each session's last snapshot.
+  running: RunningCall[]
   // The one sentence on top: the first session that waits, else the first with an urgent item, else how many work.
-  head: { kind: 'waits' | 'look' | 'working' | 'idle'; row?: FleetRow; more: number }
+  head: { kind: 'waits' | 'look' | 'working' | 'idle'; row?: FleetRow }
+  // What the sonar's card names in turn: who waits, then who needs a look.
+  stops: { row: FleetRow; kind: 'waits' | 'look' }[]
 }
 
 export const FLEET_ORDER: readonly FleetState[] = ['waiting', 'active', 'idle', 'silent']
+
+// A worktree under `.claude/worktrees/` stands for its project.
+export function projectOf(cwd: string | undefined): string {
+  const path = (cwd ?? '').replace(/\\/g, '/').replace(/\/\.claude\/worktrees\/[^/]+.*$/, '').replace(/\/+$/, '')
+  return path.split('/').at(-1) || path || '?'
+}
 
 function doingOf(s: WebSnapshot): { text: string; waitMs?: number } {
   const asking = s.active.find(a => a.isAsking)
@@ -48,23 +72,31 @@ function doingOf(s: WebSnapshot): { text: string; waitMs?: number } {
 }
 
 function rowOf(id: string, name: string, s: WebSnapshot, isSilent: boolean): FleetRow {
-  if (s.v !== 1) return { id, name, state: isSilent ? 'silent' : 'idle', doing: '', usd: 0, urgent: 0, isOld: true }
+  const project = projectOf(s.session?.cwd)
+  const label = s.session?.branch ?? ''
+  if (s.v !== 1) return { id, name, project, label, state: isSilent ? 'silent' : 'idle', doing: '', usd: 0, urgent: 0, agents: 0, calls: 0, isOld: true }
   const { text, waitMs } = doingOf(s)
   const urgent = s.focus.filter(f => f.isUrgent)
   // A result from before this prompt says nothing about the turn under way.
   const gate = s.gate && s.gate.at >= (s.main.turnAt ?? 0) ? s.gate : undefined
+  const { ctxPct, compactPct } = s.usage
   return {
     id,
     name,
+    project,
+    label,
     state: isSilent ? 'silent' : stateOf(s),
     doing: text,
     waitMs: isSilent ? undefined : waitMs,
     model: s.main.model,
     usd: s.usage.usd,
-    ctxPct: s.usage.ctxPct,
+    ctxPct,
+    compactAt: ctxPct !== undefined && compactPct ? Math.min(100, (ctxPct / compactPct) * 100) : undefined,
     urgent: urgent.length,
     need: urgent[0] ? `${urgent[0].tag} ${urgent[0].text}`.trim() : undefined,
     score: gate?.score,
+    agents: s.agents.filter(a => a.status === 'running' || a.status === 'waiting').length,
+    calls: s.active.length,
     isOld: false,
   }
 }
@@ -75,23 +107,42 @@ export function fleetOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: Read
     .map(([id, s]) => rowOf(id, names.get(id) ?? id, s, silent.has(id)))
     // Who waits comes first, then who works; the costliest first within a state.
     .sort((a, b) => FLEET_ORDER.indexOf(a.state) - FLEET_ORDER.indexOf(b.state) || b.usd - a.usd || a.name.localeCompare(b.name))
+  for (const r of rows) {
+    const twins = rows.filter(x => x.project === r.project && x.label === r.label).length
+    if (!r.label || twins > 1) r.label = [r.label, r.id.slice(0, 4)].filter(Boolean).join(' · ')
+  }
   const counts: Record<FleetState, number> = { waiting: 0, active: 0, idle: 0, silent: 0 }
   for (const r of rows) counts[r.state] += 1
-  const newest = [...sessions.values()].filter(s => s.v === 1 && s.usage.rate.some(r => r.kind === 'five_hour')).sort((a, b) => a.now - b.now).at(-1)
+  const current = [...sessions].filter(([id, s]) => s.v === 1 && !silent.has(id)).map(([, s]) => s)
+  const newest = current.filter(s => s.usage.rate.some(r => r.kind === 'five_hour')).sort((a, b) => a.now - b.now).at(-1)
+  const quota = newest?.usage.rate.find(r => r.kind === 'five_hour')
+  const tokensIn = current.reduce((sum, s) => sum + s.insights.tokens.mainIn, 0)
+  const tokensCached = current.reduce((sum, s) => sum + s.insights.tokens.mainCached, 0)
   const waits = rows.flatMap(r => (r.waitMs === undefined ? [] : [r.waitMs]))
-  const waiting = rows.filter(r => r.state === 'waiting')
-  const looks = rows.filter(r => r.state !== 'waiting' && r.state !== 'silent' && r.urgent > 0)
-  const head: Fleet['head'] = waiting[0] ? { kind: 'waits', row: waiting[0], more: waiting.length - 1 }
-    : looks[0] ? { kind: 'look', row: looks[0], more: looks.length - 1 }
-    : counts.active > 0 ? { kind: 'working', more: 0 }
-    : { kind: 'idle', more: 0 }
+  const stops = [
+    ...rows.filter(r => r.state === 'waiting').map(row => ({ row, kind: 'waits' as const })),
+    ...rows.filter(r => r.state !== 'waiting' && r.state !== 'silent' && r.urgent > 0).map(row => ({ row, kind: 'look' as const })),
+  ]
+  const first = stops[0]
+  const running = [...sessions].filter(([id, s]) => s.v === 1 && !silent.has(id)).flatMap(([id, s]) => s.active.filter(a => !a.isAsking).map(a => ({
+    id: `${id}:${a.id}`,
+    session: id,
+    name: names.get(id) ?? id,
+    what: `${a.tool} ${firstLine(callText(a))}`.trim(),
+    startedAt: a.startedAt,
+    isAgent: a.agentId !== undefined,
+  }))).sort((a, b) => a.startedAt - b.startedAt)
   return {
     rows,
     counts,
     usd: rows.reduce((sum, r) => sum + r.usd, 0),
-    quotaPct: newest?.usage.rate.find(r => r.kind === 'five_hour')?.pct,
+    quotaPct: quota?.pct,
+    quotaResetsAt: quota?.resetsAt,
+    cachePct: tokensIn > 0 ? Math.round((tokensCached / tokensIn) * 100) : undefined,
     longestWaitMs: waits.length ? Math.max(...waits) : undefined,
-    head,
+    running,
+    head: first ? { kind: first.kind, row: first.row } : { kind: counts.active > 0 ? 'working' : 'idle' },
+    stops,
   }
 }
 
@@ -103,4 +154,80 @@ export function sharesOf(counts: Record<FleetState, number>, floorPct = 12): { s
   const raw = parts.map(x => ({ ...x, pct: Math.max(floorPct, (x.n / total) * 100) }))
   const sum = raw.reduce((a, x) => a + x.pct, 0)
   return raw.map(x => ({ ...x, pct: (x.pct / sum) * 100 }))
+}
+
+// The sonar: you at the centre, each session a contact. The more it needs you, the closer it sits; its bearing follows its id, so it stays put as others come and go.
+export type Contact = { id: string; angle: number; r: number; need: number }
+
+// FNV-1a: the same id gives the same bearing in every browser.
+export function hashOf(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+// How long a wait takes to pull a session all the way in.
+const FULL_WAIT_MS = 5 * 60_000
+// 0 is the rim, 1 the centre: waiting comes in closer the longer it waits, then an urgent item, then work, then idle; silent sits on the rim.
+export function needOf(row: Pick<FleetRow, 'state' | 'urgent' | 'waitMs'>): number {
+  if (row.state === 'waiting') return 0.82 + 0.13 * Math.min(1, (row.waitMs ?? 0) / FULL_WAIT_MS)
+  if (row.state === 'silent') return 0
+  if (row.urgent > 0) return 0.58
+  return row.state === 'active' ? 0.3 : 0.1
+}
+
+// Two contacts closer than this on the same ring would print over each other.
+const MIN_GAP = 0.42
+// shortcut: a contact moves off another's bearing at most once round the circle; with dozens of sessions on one ring they still crowd, so spread them over rings if people run that many.
+export function contactsOf(rows: readonly Pick<FleetRow, 'id' | 'state' | 'urgent' | 'waitMs'>[]): Contact[] {
+  const placed: Contact[] = []
+  for (const row of [...rows].sort((a, b) => hashOf(a.id) - hashOf(b.id))) {
+    const need = needOf(row)
+    const r = 0.97 - need * 0.72
+    let angle = ((hashOf(row.id) % 3600) / 3600) * Math.PI * 2
+    for (let tries = 0; tries < 15; tries += 1) {
+      const clash = placed.find(c => Math.abs(c.r - r) < 0.18 && Math.abs(Math.atan2(Math.sin(c.angle - angle), Math.cos(c.angle - angle))) < MIN_GAP / Math.max(r, 0.2))
+      if (!clash) break
+      angle += MIN_GAP
+    }
+    placed.push({ id: row.id, angle, r, need })
+  }
+  return placed
+}
+
+// What the page saw over time, for the spend rate and the waiting line: each sample holds every session's cost then.
+export type Sample = { at: number; usd: Record<string, number>; waiting: number }
+export function pushSample(list: readonly Sample[], sample: Sample, cap: number): Sample[] {
+  return [...list, sample].slice(-cap)
+}
+
+const MIN_RATE_SPAN_MS = 20_000
+// Dollars a minute over the window: each session's own growth, so one that leaves or joins does not count as spend.
+export function rateOf(samples: readonly Sample[], windowMs = 60_000): number | undefined {
+  const last = samples.at(-1)
+  if (!last) return undefined
+  const then = samples.find(s => s.at >= last.at - windowMs) ?? samples[0]!
+  const span = last.at - then.at
+  if (span < MIN_RATE_SPAN_MS) return undefined
+  const grown = Object.entries(last.usd).reduce((sum, [id, usd]) => sum + Math.max(0, usd - (then.usd[id] ?? usd)), 0)
+  return (grown / span) * 60_000
+}
+
+// The most sessions that waited at once, and when it was first that many.
+export function peakOf(samples: readonly Sample[]): { n: number; at: number } | undefined {
+  let peak: Sample | undefined
+  for (const s of samples) if (!peak || s.waiting > peak.waiting) peak = s
+  return peak ? { n: peak.waiting, at: peak.at } : undefined
+}
+
+// The ticker's lines after the headline: the newest open items across the sessions, with when they came.
+export type TickerItem = { key: string; at?: number; who?: string; text: string; tone?: 'warn' | 'bad' }
+const TICKER_WINDOW_MS = 30 * 60_000
+export function tickerOf(rows: readonly FleetRow[], events: ReadonlyMap<string, readonly FeedEvent[]>, now: number, max = 6): TickerItem[] {
+  return rows
+    .flatMap(r => (events.get(r.id) ?? []).filter(e => e.clearedAt === undefined && now - e.at <= TICKER_WINDOW_MS).map(e => ({ row: r, e })))
+    .sort((a, b) => b.e.at - a.e.at)
+    .slice(0, max)
+    // The item's own text says what happened; its tag only sorts it, and reads twice next to it.
+    .map(({ row, e }) => ({ key: `${row.id}:${e.key}`, at: e.at, who: row.label ? `${row.project} · ${row.label}` : row.project, text: e.text, tone: e.isUrgent ? (e.key.startsWith('ask:') ? 'warn' : 'bad') : undefined }))
 }

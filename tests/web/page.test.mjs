@@ -1102,3 +1102,58 @@ test('the page of all sessions puts who waits first, then who works, and names t
   assert.equal(Math.round(shares.reduce((a, x) => a + x.pct, 0)), 100)
   assert.deepEqual(sharesOf({ waiting: 0, active: 0, idle: 0, silent: 0 }), [])
 })
+
+test('the sonar of all sessions draws closer who needs you, keeps each bearing, and the tour visits who waits first', async () => {
+  const { fleetOf, contactsOf, needOf, projectOf, rateOf, peakOf, tickerOf } = await import('../../web/src/fleet.ts')
+  // A worktree is its project's; a Windows path too.
+  assert.equal(projectOf('/home/dev/app/.claude/worktrees/feat-x'), 'app')
+  assert.equal(projectOf('D:\\work\\api\\'), 'api')
+  assert.equal(projectOf(undefined), '?')
+
+  // Waiting comes closest, and closer the longer it waits; then an urgent item, work, idle; silent stays on the rim.
+  const row = (id, state, more = {}) => ({ id, state, urgent: 0, ...more })
+  const needs = [row('w', 'waiting', { waitMs: 300_000 }), row('v', 'waiting', { waitMs: 0 }), row('u', 'active', { urgent: 1 }), row('a', 'active'), row('i', 'idle'), row('s', 'silent')].map(needOf)
+  assert.deepEqual([...needs].sort((x, y) => y - x), needs)
+  const placed = contactsOf([row('w', 'waiting', { waitMs: 300_000 }), row('a', 'active'), row('i', 'idle'), row('s', 'silent')])
+  const r = id => placed.find(c => c.id === id).r
+  assert.ok(r('w') < r('a') && r('a') < r('i') && r('i') < r('s') && r('s') <= 0.97)
+  // A bearing follows the id: another session that joins on another ring moves no one.
+  const before = contactsOf([row('x1', 'active'), row('x2', 'idle')])
+  const after = contactsOf([row('x1', 'active'), row('x2', 'idle'), row('x3', 'waiting')])
+  for (const c of before) assert.equal(after.find(x => x.id === c.id).angle, c.angle)
+  // Two on one ring keep apart.
+  const crowd = contactsOf(Array.from({ length: 6 }, (_, i) => row(`c${i}`, 'active')))
+  for (const c of crowd) for (const d of crowd) if (c !== d) assert.ok(Math.abs(Math.atan2(Math.sin(c.angle - d.angle), Math.cos(c.angle - d.angle))) > 0.2, `${c.id} ${d.id}`)
+
+  // The spend rate counts each session's own growth: one that joins brings no spend.
+  const s = (at, usd, waiting = 0) => ({ at, usd, waiting })
+  assert.equal(rateOf([s(0, { a: 1 }), s(10_000, { a: 1.5 })]), undefined)
+  assert.equal(rateOf([s(0, { a: 1 }), s(30_000, { a: 1.5, b: 40 })]), 1)
+  assert.deepEqual(peakOf([s(0, {}, 1), s(5000, {}, 3), s(9000, {}, 3)]), { n: 3, at: 5000 })
+
+  // The tour: who waits, then who needs a look; the silent are left out.
+  const at = fixture.now
+  const idle = { active: [], agents: [], focus: [], main: { ...fixture.main, turnLive: false } }
+  const asking = { ...idle, active: [{ id: 'c1', who: 'main session', tool: 'Bash', what: 'npm publish', startedAt: at - 1000, isAsking: true }] }
+  const sessions = new Map([
+    ['a', { ...fixture, session: { id: 'a', cwd: '/x/look' } }],
+    ['b', { ...fixture, ...asking, session: { id: 'b', cwd: '/x/asks' } }],
+    ['c', { ...fixture, session: { id: 'c', cwd: '/x/gone' } }],
+  ])
+  const f = fleetOf(sessions, new Set(['c']))
+  assert.deepEqual(f.stops.map(x => [x.row.id, x.kind]), [['b', 'waits'], ['a', 'look']])
+  assert.equal(f.rows.find(r => r.id === 'b').project, 'asks')
+
+  // The ticker: the newest open items, with the session's name; cleared and old ones stay out.
+  const events = new Map([['a', [
+    { key: 'check:1', tag: 'Tests', text: 'npm test failed', isUrgent: true, at: at - 1000 },
+    { key: 'ask:2', tag: 'Ask', text: 'approve', isUrgent: true, at: at - 500 },
+    { key: 'slow:3', tag: 'Slow', text: 'old', at: at - 3_600_000 },
+    { key: 'big:4', tag: 'Big', text: 'gone', at: at - 100, clearedAt: at },
+  ]]])
+  const ticker = tickerOf(f.rows, events, at)
+  assert.deepEqual(ticker.map(t => t.tone), ['warn', 'bad'])
+  assert.equal(ticker[1].text, 'npm test failed')
+  assert.equal(ticker[1].who, 'look · a')
+  assert.equal(new Set(ticker.map(t => t.key)).size, 2)
+})
