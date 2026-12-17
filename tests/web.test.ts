@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { WebSnapshot } from '../types'
 import { LANGUAGES } from '../hooks/i18n'
 import { shapeInsights } from '../hooks/state'
+import { traceFiles } from '../hooks/steps'
 import { changeKey, pushTurn, toSnapshot, urgentItems } from '../hooks/web'
 import { SHAPE } from './fixtures/snapshot-shape'
 import { settingsWith, withOptions } from './options-helper'
@@ -21,11 +22,11 @@ const PANE = {
 // A running server: `ensure` answers the port, `open` succeeds, the rest of the host stays quiet.
 let panesOpened = 0
 
-function engine(on: On, ensure: () => unknown = () => ({ exitCode: 0, stdout: '{"port":47311}\n', stderr: '' }), sessionId: () => string = () => 'sess-1', openExit = 0) {
+function engine(on: On, ensure: () => unknown = () => ({ exitCode: 0, stdout: '{"port":47311}\n', stderr: '' }), sessionId: () => string = () => 'sess-1', openExit = 0, git: (argv: readonly string[]) => string | undefined = () => 'main\n') {
   const argvs: (readonly string[])[] = []
   on('process.run', async (_, e) => {
     argvs.push(e.argv)
-    if (e.argv[0] === 'git') return { value: { exitCode: 0, stdout: 'main\n', stderr: '' } as never }
+    if (e.argv[0] === 'git') return { value: { exitCode: git(e.argv) === undefined ? 128 : 0, stdout: git(e.argv) ?? '', stderr: '' } as never }
     if (e.argv.includes('open')) return { value: { exitCode: openExit, stdout: '', stderr: '' } as never }
     return { value: (await ensure()) as never }
   })
@@ -199,6 +200,169 @@ test('/agentmon clear empties what the page draws from', async ($, on) => {
   expect(lastSnapshot(sent).turnCount).toBe(0)
 })
 
+test('the turns an earlier load of the mod listed stay, until the session or /agentmon clear ends them', async ($, on) => {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  engine(on)
+  const sent = posts(on)
+  const left = [1, 2].map(startedAt => ({ startedAt, wallMs: 1, buckets: {} }))
+  let kept: unknown = left
+  on('state.get', { plugin: 'agentmon-live', key: 'turns' }, () => ({ value: { value: kept, version: 1 } }) as never)
+  on('state.set', { plugin: 'agentmon-live', key: 'turns' }, (_, e) => {
+    kept = e.value
+    return { value: { isSet: true, version: 2 } } as never
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }) as never)
+  const listed = async () => {
+    await clock.advance(600)
+    await clock.settle()
+    return lastSnapshot(sent).turns.map(x => x.startedAt)
+  }
+  await clock.advance(5000)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  expect(await listed()).toEqual([1, 2])
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  const startedAt = clock.now()
+  await clock.advance(1000)
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' } as never)
+  expect(await listed()).toEqual([1, 2, startedAt])
+  await $.command.run({ origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 }, command: 'agentmon', args: 'clear' } as never)
+  expect(await listed()).toEqual([])
+  kept = left
+  await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { sessionId: 'sess-1' } } as never)
+  expect(kept).toEqual([])
+})
+
+test('a call says whether it ran tests and how they ended, and a turn that was sent back says so', async ($, on) => {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  engine(on)
+  const sent = posts(on)
+  const long = `cd ${'/deep'.repeat(30)} && npm test`
+  on('tool.call', async (_, e) => {
+    await clock.advance(100)
+    const command = String((e as { command?: string }).command)
+    if (command === long) return { result: {}, isError: true, text: 'Exit code 1' }
+    // Claude Code moves a long command to the background by itself.
+    if (command.includes('slow')) return { result: { backgroundTaskId: 'task-1' } }
+    return { result: { stdout: command.includes('|') ? '# tests 3\n# pass 2\n# fail 1' : '# tests 2\n# pass 2\n# fail 0' } }
+  })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  const end = { answer: 'done', durationMs: 1000, isAborted: false, reason: 'answer' }
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  for (const command of [long, 'git add -A && npm test', 'npm test | tail -3', 'npm run lint', 'echo "npm test"']) await $.tool.call({ tool: 'Bash', command })
+  await $.tool.call({ tool: 'Bash', command: 'npm test', run_in_background: true })
+  await $.tool.call({ tool: 'Bash', command: 'git add -A && git commit -m x && git push' })
+  await $.tool.call({ tool: 'Bash', command: 'git push', run_in_background: true })
+  await $.tool.call({ tool: 'Bash', command: 'git push origin slow' })
+  await $.tool.call({ tool: 'Bash', command: 'npm test -- slow' })
+  await clock.advance(600)
+  await clock.settle()
+  expect(lastSnapshot(sent).trace?.map(c => c.test?.result)).toEqual(['failed', 'ok', 'failed', undefined, undefined, 'unknown', undefined, undefined, undefined, 'unknown'])
+  expect(lastSnapshot(sent).trace?.[1]?.test?.ran).toBe(2)
+  // The row holds only the command's first git part, so what it did in git is said beside it; a push in the background is not over.
+  expect(lastSnapshot(sent).trace?.map(c => c.git).slice(-4)).toEqual([['commit', 'push'], undefined, undefined, undefined])
+  await $.turn.complete({ ...end, turnId: 'm1' } as never)
+  await clock.advance(1000)
+  // The done gate sends it back: the same turn goes on, with no text of its own.
+  await $.turn.start({ text: '', turnId: 'm2' } as never)
+  await clock.advance(1000)
+  await clock.settle()
+  expect(lastSnapshot(sent).turns.map(x => [Boolean(x.isLive), Boolean(x.isContinued)])).toEqual([[false, false], [true, true]])
+  await $.turn.complete({ ...end, turnId: 'm2' } as never)
+  await $.turn.start({ text: 'next', turnId: 'm3' } as never)
+  await clock.advance(1000)
+  await clock.settle()
+  expect(lastSnapshot(sent).turnCount).toBe(1)
+  expect(lastSnapshot(sent).turns.map(x => [Boolean(x.isLive), Boolean(x.isContinued)])).toEqual([[false, false], [false, true], [true, false]])
+})
+
+// A session in /w whose commands each take 100 ms; `git` answers by subcommand, `written` gives a file's last change as ms into the command.
+async function shellSession($: Parameters<TestBody>[0], on: On, git: Record<string, string | undefined>, written: Record<string, number>) {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  const asked: string[] = []
+  engine(on, undefined, undefined, undefined, argv => {
+    const verb = argv.find(a => /^(config|status|log|--show-prefix)$/.test(a)) ?? ''
+    asked.push(verb)
+    return verb === 'config' ? (git.config ?? 'core.bare\0remote.origin.url\0branch.feat/x.merge\0') : git[verb]
+  })
+  const sent = posts(on)
+  let startedAt = 0
+  on('fs.stat', (_, e) => {
+    if (written[e.path] === undefined) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 1, mtimeMs: startedAt + written[e.path]!, isLink: false, version: 1 } }
+  })
+  on('session.cwd', () => ({ value: '/w' }))
+  on('tool.call', async () => {
+    startedAt = clock.now()
+    await clock.advance(100)
+    return { result: {} }
+  })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await clock.advance(5000)
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  const last = () => lastSnapshot(sent)
+  const call = async (input: object) => {
+    await $.tool.call(input as never)
+    await clock.advance(600)
+    await clock.settle()
+    return last().trace?.at(-1)?.files
+  }
+  return { call, last, asked }
+}
+
+test('a command names the files written while it ran: committed, new and documents too', async ($, on) => {
+  const git = { status: ' M src/a.ts\0?? docs/new file.md\0 M src/before.ts\0 D src/gone.ts\0 M src/after.ts\0', log: 'src/committed.ts\0src/staged-earlier.ts\0', '--show-prefix': '\n' }
+  const { call, last } = await shellSession($, on, git, { '/w/src/a.ts': 90, '/w/docs/new file.md': 50, '/w/src/before.ts': -10, '/w/src/after.ts': 150, '/w/src/committed.ts': 20, '/w/src/staged-earlier.ts': -500 })
+  expect(await call({ tool: 'Bash', command: 'python3 edit.py && git commit -am x' })).toEqual(['src/committed.ts', 'docs/new file.md', 'src/a.ts'])
+  // The scene alone learns of it: the files list and what the done gate reads stay as they were.
+  expect(last().files.edited).toEqual([])
+})
+
+test('a command leaves out the file an edit tool changed beside it', async ($, on) => {
+  const { call, last } = await shellSession($, on, { status: ' M a.ts\0 M b.ts\0', log: '', '--show-prefix': '\n' }, { '/w/a.ts': 50, '/w/b.ts': 50 })
+  await Promise.all([call({ tool: 'Bash', command: 'make' }), call({ tool: 'Edit', file_path: '/w/b.ts', old_string: 'a', new_string: 'b' })])
+  expect(last().trace?.map(c => [c.tool, c.files]).sort()).toEqual([['Bash', ['a.ts']], ['Edit', ['b.ts']]])
+})
+
+test('a file call names its file in full', async ($, on) => {
+  const { call } = await shellSession($, on, {}, {})
+  const deep = `${'deep/'.repeat(30)}c.ts`
+  expect(await call({ tool: 'Read', file_path: `/w/${deep}` })).toEqual([deep])
+  expect(await call({ tool: 'Edit', file_path: '/elsewhere/d.ts', old_string: 'a', new_string: 'b' })).toEqual(['/elsewhere/d.ts'])
+})
+
+test('a repo whose own config could have git run a program is not looked into', async ($, on) => {
+  const git: Record<string, string | undefined> = { status: ' M a.ts\0', log: '', '--show-prefix': '\n' }
+  const { call, asked } = await shellSession($, on, git, { '/w/a.ts': 50 })
+  // The mod's own look at the session's folder, as the turn starts.
+  asked.length = 0
+  for (const key of ['core.fsmonitor', 'filter.x.clean', 'gpg.program', 'lfs.extension.x.clean', 'include.path', 'remote.origin.promisor', 'extensions.worktreeconfig', 'branch.x\nfilter.x.clean', 'something.new']) {
+    git.config = `core.bare\0${key}\0`
+    expect(await call({ tool: 'Bash', command: 'cd /downloads/repo && ls' })).toBeUndefined()
+  }
+  expect(asked).not.toContain('status')
+  git.config = undefined
+  expect(await call({ tool: 'Bash', command: 'ls' })).toEqual(['a.ts'])
+})
+
+test('a command names no files where git cannot say', async ($, on) => {
+  const git: Record<string, string | undefined> = { status: ' M a.ts\0', '--show-prefix': '\n' }
+  const { call } = await shellSession($, on, git, { '/w/a.ts': 50 })
+  // No commit yet: git has no log, and the rest still counts.
+  expect(await call({ tool: 'Bash', command: 'make' })).toEqual(['a.ts'])
+  expect(await call({ tool: 'Bash', command: 'make', run_in_background: true })).toBeUndefined()
+  expect(await call({ tool: 'Bash', command: 'cd ~/other && make' })).toBeUndefined()
+  git.status = undefined
+  expect(await call({ tool: 'Bash', command: 'make' })).toBeUndefined()
+})
+
 test('the turn\'s answer, a message\'s recipient, an agent\'s name and a resumed start reach the page', async ($, on) => {
   withOptions(on, {})
   const clock = mock.clock(on)
@@ -281,7 +445,7 @@ const FULL = {
     isPaneOpen: true,
     build: 'x',
     testReview: { files: [], dropped: [], isGreen: false },
-    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234' })),
+    trace: Array.from({ length: 500 }, (_, i) => ({ id: `toolu_${i}`, at: i, who: 'general-purpose', tool: 'Bash', what: TEXT, ms: 1, isFailed: true, error: TEXT, agentId: 'agent-1234', test: { result: 'unknown' as const, ran: 10_000 }, git: ['commit', 'push', 'pr'] as ('commit' | 'push' | 'pr')[], files: traceFiles(Array.from({ length: 50 }, (_, n) => `/w/src/some/folder/file-${n}.ts`), '/w') })),
     steps: [],
 }
 

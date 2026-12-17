@@ -55,6 +55,7 @@ export const INIT = {
   testReview: { files: [], dropped: [], isGreen: false },
   trace: [],
   steps: [],
+  turns: [],
   view: 'git' as View,
   active: [],
   checks: [],

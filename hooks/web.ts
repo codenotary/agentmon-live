@@ -18,6 +18,7 @@ const stats = atom({ plugin: 'agentmon-live', key: 'stats' } as const, INIT.stat
 const calls = atom({ plugin: 'agentmon-live', key: 'calls' } as const, INIT.calls)
 const trace = atom({ plugin: 'agentmon-live', key: 'trace' } as const, INIT.trace)
 const steps = atom({ plugin: 'agentmon-live', key: 'steps' } as const, INIT.steps)
+const turns = atom({ plugin: 'agentmon-live', key: 'turns' } as const, INIT.turns)
 const testReview = atom({ plugin: 'agentmon-live', key: 'testReview' } as const, INIT.testReview)
 const active = atom({ plugin: 'agentmon-live', key: 'active' } as const, INIT.active)
 const checks = atom({ plugin: 'agentmon-live', key: 'checks' } as const, INIT.checks)
@@ -99,7 +100,7 @@ export function toSnapshot(p: SnapshotParts): WebSnapshot {
   const span = turnSpan(ins)
   const pay = cacheCost(ins, p.usage.context.tokens ?? ins.ctx.at(-1) ?? ins.lastTokens ?? 0)
   const rows = span ? stepRows({ trace: p.trace, steps: p.steps, active: p.doing }, span) : []
-  const live: WebTurn[] = ins.turn ? [{ startedAt: ins.turn.startedAt, wallMs: p.now - ins.turn.startedAt, buckets: liveBuckets(ins.turn, p.now), isLive: true, ...(ins.turn.prompt === undefined ? {} : { prompt: ins.turn.prompt }), ...(ins.cacheTotal > 0 ? { cachePct: Math.round((ins.cacheRead / ins.cacheTotal) * 100) } : {}), ...(ins.turn.isCold ? { isCold: true } : {}) }] : []
+  const live: WebTurn[] = ins.turn ? [{ startedAt: ins.turn.startedAt, wallMs: p.now - ins.turn.startedAt, buckets: liveBuckets(ins.turn, p.now), isLive: true, ...(ins.turn.isContinued ? { isContinued: true } : {}), ...(ins.turn.prompt === undefined ? {} : { prompt: ins.turn.prompt }), ...(ins.cacheTotal > 0 ? { cachePct: Math.round((ins.cacheRead / ins.cacheTotal) * 100) } : {}), ...(ins.turn.isCold ? { isCold: true } : {}) }] : []
   const scored = (p.notes ?? []).filter(n => n.kind === 'done' && n.score !== undefined)
   // A turn's score is its last gate result: one sent back is judged again when it stops.
   const turns = [...p.turnRing, ...live].map((x, i, all) => {
@@ -162,11 +163,9 @@ export function toSnapshot(p: SnapshotParts): WebSnapshot {
 
 export function pushTurn(ring: WebTurn[], last: TurnTime | undefined): WebTurn[] {
   if (!last || ring.at(-1)?.startedAt === last.startedAt) return ring
-  return [...ring, { startedAt: last.startedAt, wallMs: last.wallMs, buckets: last.buckets, ...(last.prompt === undefined ? {} : { prompt: last.prompt }), ...(last.answer === undefined ? {} : { answer: last.answer }), ...(last.cachePct === undefined ? {} : { cachePct: last.cachePct }), ...(last.isCold ? { isCold: true } : {}) }].slice(-KEEP_TURNS)
+  return [...ring, { startedAt: last.startedAt, wallMs: last.wallMs, buckets: last.buckets, ...(last.prompt === undefined ? {} : { prompt: last.prompt }), ...(last.answer === undefined ? {} : { answer: last.answer }), ...(last.cachePct === undefined ? {} : { cachePct: last.cachePct }), ...(last.isCold ? { isCold: true } : {}), ...(last.isContinued ? { isContinued: true } : {}) }].slice(-KEEP_TURNS)
 }
 
-// shortcut: the turn ring restarts on a module reload, keep it in the store when people ask for history across reloads.
-let turnRing: WebTurn[] = []
 let isLooping = false
 // `/clear` ends a session with no new session.start: the loop goes on, under the new id, and only the ended id goes quiet.
 let endedId: string | undefined
@@ -217,8 +216,8 @@ export async function openLink($: EngineInterface): Promise<string> {
 }
 
 // `/agentmon clear`: the page's turns go with the session's history.
-export function forgetTurns(): void {
-  turnRing = []
+export async function forgetTurns($: EngineInterface): Promise<void> {
+  await update($, turns, () => [])
 }
 
 // The flag keeps a pane the person hid closed when a module reload runs session.start again.
@@ -252,7 +251,10 @@ async function publish($: EngineInterface): Promise<number> {
   // Every tick, tab or none: the ring takes a finished turn only as it goes by.
   const insStored = await read($, insights)
   const ins = { ...shapeInsights(insStored), turn: liveTurn.read ? liveTurn.read() : insStored?.turn }
-  turnRing = pushTurn(turnRing, ins.last && ins.last.startedAt >= ringFrom ? ins.last : undefined)
+  const last = ins.last && ins.last.startedAt >= ringFrom ? ins.last : undefined
+  const listed = await read($, turns)
+  const turnRing = pushTurn(listed, last)
+  if (turnRing !== listed) await update($, turns, ring => pushTurn(ring, last))
   // A live turn keeps the short round: its end must go by before the next one's does.
   const wait = hasTab || ins.turn ? PUBLISH_MS : IDLE_MS
   if (!hasTab && now - lastPostAt < HEARTBEAT_MS) return wait
@@ -394,9 +396,9 @@ export async function startWeb($: EngineInterface, dir: string): Promise<void> {
 // Best effort: the server drops a silent session by itself.
 export async function stopWeb($: EngineInterface, sessionId: string): Promise<void> {
   endedId = sessionId
-  turnRing = []
   lastJson = ''
   ringFrom = await $.clock.now()
+  await forgetTurns($)
   // The engine has no call to remove a file: the server does, on this mark.
   if (spool) {
     await written.catch(() => undefined)

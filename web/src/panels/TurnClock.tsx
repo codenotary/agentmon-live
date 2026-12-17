@@ -1,10 +1,12 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
-import { Snowflake, Timer } from 'lucide-react'
+import { Clapperboard, Snowflake, Timer } from 'lucide-react'
 
 import type { WebSnapshot } from '../../../types/index'
 import { attentionTone, dur, firstLine, hhmm, RAMP_STEPS, rampColour, rankBuckets } from '../format.ts'
 import type { Labels } from '../labels.ts'
-import { useClock } from '../store.ts'
+import { canReplay, turnNumber } from '../replay.ts'
+import { replayLabels } from '../replayLabels.ts'
+import { set, useClock } from '../store.ts'
 import { Empty, Panel } from '../ui/Panel.tsx'
 import { reversedLevel } from '../kpi.ts'
 import { toneVar } from '../ui/Pill.tsx'
@@ -20,15 +22,18 @@ export function TurnClock({ s, l }: { s: WebSnapshot; l: Labels }) {
   const ranked = rankBuckets(shown)
   const name = (k: string) => l.buckets[k] ?? k
   const longest = Math.max(1, ...shown.map(t => t.wallMs))
+  const replay = replayLabels(s.lang).title
   return (
     <Panel id="turns" title={p.turnClock} help={p.helpTurns} icon={Timer}>
       <div className="flex flex-col gap-1.5">
-        {shown.map(t => {
+        {shown.map((t, i) => {
+          const turn = s.turns.length - shown.length + i
+          const label = `${replay} · ${p.turn} ${turnNumber(s, turn)}`
           const used = Object.values(t.buckets).reduce((a, b) => a + b, 0) || 1
           const parts = ranked.filter(k => (t.buckets[k] ?? 0) > 0)
           const summary = parts.map(k => `${name(k)} ${dur(t.buckets[k])}`).join(' · ')
           return (
-            <div key={t.startedAt} className="grid grid-cols-[66px_minmax(0,1fr)_48px_34px_72px] items-center gap-2.5 text-xs">
+            <div key={t.startedAt} className="grid grid-cols-[66px_minmax(0,1fr)_48px_34px_72px_24px] items-center gap-2.5 max-sm:grid-cols-[34px_minmax(0,1fr)_48px_34px_52px_24px] max-sm:gap-1.5 text-xs">
               <span className={`whitespace-nowrap tabular-nums ${t.isLive ? 'text-signal-bright' : 'text-ink-3'}`} title={t.isLive ? p.running : undefined}>{hhmm(t.startedAt)}</span>
               <Tooltip.Root>
                 <Tooltip.Trigger asChild>
@@ -41,6 +46,7 @@ export function TurnClock({ s, l }: { s: WebSnapshot; l: Labels }) {
               <span className="inline-flex items-center justify-end gap-1 tabular-nums" style={{ color: toneVar(reversedLevel(t.cachePct)) }} title={t.isCold ? p.coldStart : t.cachePct === undefined ? undefined : p.cacheTurn} data-testid={t.isCold ? 'cold-turn' : undefined}>{t.isCold ? <Snowflake size={11} aria-label={p.coldStart} /> : null}{t.cachePct === undefined ? '' : `${t.cachePct}%`}</span>
               <span className="text-right tabular-nums" style={{ color: toneVar(attentionTone(t.attention)) }} title={t.attention === undefined ? undefined : p.attention}>{t.attention === undefined ? '' : `${t.attention}%`}</span>
               <span className="text-right text-ink-3 tabular-nums">{dur(t.isLive ? now - t.startedAt : t.wallMs)}</span>
+              {canReplay(s, turn) ? <button type="button" className="-my-1 grid size-6 cursor-pointer place-items-center rounded text-ink-3 hover:bg-surface-2 hover:text-ink" aria-label={label} title={label} data-testid="turn-replay" onClick={() => set({ replay: { s, turn } })}><Clapperboard size={13} aria-hidden /></button> : null}
             </div>
           )
         })}

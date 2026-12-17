@@ -23,7 +23,18 @@ const shots = [
   ['phone', 'dark', 390],
   ['narrow', 'dark', 620],
   ['palette', 'dark', 1440, page => page.keyboard.press('Control+k')],
-  ['replay', 'dark', 1024, page => page.getByTestId('replay-toggle').click()],
+  ['replay', 'dark', 1024, async page => {
+    const row = page.getByTestId('turn-replay').first()
+    const label = await row.getAttribute('aria-label')
+    await row.click()
+    const opened = await page.locator('.replay header select option:checked').innerText()
+    if (!label.endsWith(opened.split(' · ')[0])) problems.push(`replay: ${label} opened ${opened}`)
+    await page.keyboard.press('Escape')
+    await page.getByTestId('replay-toggle').click()
+    const desk = page.locator('.replay .desk')
+    await desk.waitFor()
+    for (const text of ['web.ts', 'Run the server tests', 'npm test', 'Done gate sent it back']) if (!(await desk.innerText()).includes(text)) problems.push(`replay: the scene lacks ${text}`)
+  }],
   ['replay-phone', 'light', 390, async page => {
     await page.keyboard.press('Control+k')
     await page.getByRole('option', { name: 'Replay' }).click()
@@ -77,7 +88,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, red
 const url = `http://127.0.0.1:${PORT}/`
 const links = () => page.$$eval('.nav-item', list => list.map(a => a.getAttribute('href')))
 const marked = () => page.$$eval('.nav-item[aria-current]', list => list.map(a => a.getAttribute('href')))
-const topOf = href => page.$eval(href, el => Math.round(el.getBoundingClientRect().top))
+const topOf = href => page.$eval(href, el => Math.round(el.getBoundingClientRect().top - document.querySelector('header').getBoundingClientRect().bottom))
 await page.goto(url)
 // With no choice saved, the page starts dark, even on a system set to light.
 if (await page.evaluate(() => document.documentElement.dataset.theme) !== 'dark') problems.push('theme: the default is not dark')
@@ -90,7 +101,7 @@ for (const href of await links()) {
   const top = await topOf(href)
   const y = await page.evaluate(() => scrollY)
   const atEnd = await page.evaluate(() => innerHeight + scrollY >= document.documentElement.scrollHeight - 2)
-  if (Math.abs(top - 69) > 2 && !(atEnd && top > 69)) problems.push(`nav: ${href} landed at ${top}, not under the header`)
+  if (Math.abs(top - 16) > 2 && !(atEnd && top > 16)) problems.push(`nav: ${href} landed ${top} px from the header, not under it`)
   if (y < lastY || (y === lastY && !atEnd)) problems.push(`nav: ${href} did not move down the page (${lastY} then ${y})`)
   lastY = y
   const at = await marked()
@@ -106,7 +117,7 @@ await page.goto(`${url}#section-agents`)
 await page.reload()
 await page.waitForSelector('#agents')
 await page.waitForTimeout(150)
-if (Math.abs(await topOf('#section-agents') - 69) > 2) problems.push('nav: the deep link did not land')
+if (Math.abs(await topOf('#section-agents') - 16) > 2) problems.push('nav: the deep link did not land')
 await page.goto(`${url}#nonsense`)
 await page.reload()
 await page.waitForSelector('#waterfall')
@@ -244,7 +255,7 @@ await page.locator('body').click({ position: { x: 5, y: 5 } })
 await page.keyboard.press('g')
 await page.keyboard.press('a')
 await page.waitForTimeout(150)
-if (Math.abs(await topOf('#section-agents') - 69) > 2) problems.push('keys: g a did not reach Subagents')
+if (Math.abs(await topOf('#section-agents') - 16) > 2) problems.push('keys: g a did not reach Subagents')
 await page.keyboard.press('j')
 if (!await page.evaluate(() => document.activeElement?.matches('main tr[tabindex]'))) problems.push('keys: j did not reach a row')
 await page.keyboard.press('Tab')

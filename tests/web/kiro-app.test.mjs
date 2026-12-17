@@ -37,7 +37,7 @@ test('the host file counts only for a live gateway, and only loopback pages may 
   assert.equal(kiroHost(file), undefined)
   // Another process that got the gateway's pid started at another time.
   writeFileSync(file, JSON.stringify({ pid: process.pid, start: 1, origins: ['http://127.0.0.1:5476'] }))
-  assert.equal(kiroHost(file), process.platform === 'linux' ? undefined : { pid: process.pid, origins: ['http://127.0.0.1:5476'] })
+  assert.deepEqual(kiroHost(file), process.platform === 'linux' ? undefined : { pid: process.pid, origins: ['http://127.0.0.1:5476'] })
   writeFileSync(file, 'not json')
   assert.equal(kiroHost(file), undefined)
   assert.equal(kiroHost(join(dir, 'none.json')), undefined)

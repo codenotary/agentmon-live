@@ -69,8 +69,9 @@ export function foldRollout(all, now) {
     // What the script ran says more than the script: the command as the shell got it, and whether it only read.
     const hasRun = call.commands.length > 0
     if (hasRun) text.set(id, { tool: 'shell', what: cut(call.commands.join('\n')), ...(call.isRead && call.path ? { path: call.path } : {}) })
+    if (call.files) text.set(id, { ...text.get(id), files: call.files })
     // Codex hands a long script back while its command still runs: no kind, so no check counts as passed before its exit status is in.
-    const kind = hasRun ? (call.isRead ? 'read' : 'execute') : body.startsWith(RUNNING) ? undefined : call.kind
+    const kind = hasRun ? (call.isRead && !call.files ? 'read' : 'execute') : body.startsWith(RUNNING) ? undefined : call.kind
     // Both at once: the call's kind is known only now.
     emit('tool/called', call.at, { call_id: id, kind })
     emit('tool/completed', at, { call_id: id, is_error: Boolean(call.isFailed) || body.startsWith('Script failed'), result_bytes: body.length })
@@ -110,7 +111,7 @@ export function foldRollout(all, now) {
         // With no call open, the command ended after its script was handed back: a call of its own, with the exit status.
         const ran = call ?? { at: Number(p.started_at_ms) || at, commands: [], isRead: true }
         const parsed = Array.isArray(item.parsed_cmd) ? item.parsed_cmd : []
-        const path = parsed.find(c => c.path)?.path
+        const path = parsed.find(c => c.type === 'read' && c.path)?.path
         const base = String(item.cwd ?? meta.cwd ?? '')
         ran.commands.push(String(Array.isArray(item.command) ? item.command.at(-1) : ''))
         ran.isRead &&= parsed.length > 0 && parsed.every(c => READS.has(c.type))
@@ -119,7 +120,10 @@ export function foldRollout(all, now) {
         if (item.status === 'failed' || Number(item.exit_code) > 0) ran.isFailed = true
         if (!call) finish(String(item.id), ran, at)
       } else if (item.type === 'FileChange') {
-        if (item.status === 'completed') for (const path of Object.keys(item.changes ?? {})) edits.push({ path, at })
+        const paths = Object.keys(item.changes ?? {})
+        // A patch that failed inside a script changed none of the files the script's commands may have.
+        if (call && (item.status === 'completed' || call.commands.length === 0)) call.files = [...(call.files ?? []), ...paths]
+        if (item.status === 'completed') for (const path of paths) edits.push({ path, at })
         else if (call) call.isFailed = true
       } else if (item.type === 'Extension' && call && String(item.kind).startsWith('web')) call.kind = 'fetch'
     } else if (p.type === 'token_count') {

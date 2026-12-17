@@ -22,6 +22,9 @@ export const LABELS = {
 const WHO = 'main session'
 export const KEEP = 500
 const KEEP_TURNS = 50
+const KEEP_FILES = 20
+// The kinds the page tells apart.
+const KINDS = new Set(['read', 'edit', 'execute'])
 const CUT = 300
 const ANSWER_CUT = 4000
 const BUCKET = { execute: 'shell', read: 'read', search: 'read', edit: 'edit', fetch: 'web' }
@@ -68,6 +71,7 @@ function recordChecks(snap, call, isUnsure) {
   for (const [i, { kind, part }] of found.entries()) {
     const result = isOpen ? 'unknown' : call.isFailed ? (i === found.length - 1 ? 'failed' : 'unknown') : hidesExit(call.what, kind) ? 'unknown' : 'ok'
     putCheck(snap, { kind, command: part, who: WHO, at: call.at, result })
+    if (kind === 'test') call.test = { result }
   }
 }
 // A check's newest run replaces its kind's last one; `greenAt` keeps the latest pass before it.
@@ -219,6 +223,7 @@ export function foldCrewLog(entries, now, text = new Map(), editsOf = () => []) 
         turn.wallMs = Math.max(0, at - turn.startedAt)
         turn.buckets.model = modelMs(turn)
         delete turn.isLive
+        snap.turnCount += 1
       }
       // A turn a subagent's report started has that report as its message, not something the person typed.
       turn = { startedAt: at, wallMs: 0, buckets: {}, isLive: true, prompt: d.actor && d.actor !== 'user' ? undefined : prompt }
@@ -256,8 +261,11 @@ export function foldCrewLog(entries, now, text = new Map(), editsOf = () => []) 
       if (d.is_error || d.status === 'failed') call.isFailed = true
       // A call whose approval was rejected still ends as `completed` in the log: it never ran.
       const isRejected = rejected.delete(call.id)
-      if (call.kind === 'execute' && !isRejected) recordChecks(snap, call, unsure.delete(call.id))
+      if (isRejected) call.isDenied = true
+      else if (call.kind === 'execute') recordChecks(snap, call, unsure.delete(call.id))
       const path = isRejected ? undefined : text.get(call.id)?.path
+      const files = isRejected ? undefined : text.get(call.id)?.files ?? (path && call.kind !== 'execute' ? [path] : undefined)
+      if (files) call.files = files.slice(0, KEEP_FILES).map(cut)
       if (path && !call.isFailed && call.kind === 'edit') recordEdit(snap, path, at)
       else if (path && !call.isFailed && call.kind === 'read') {
         reads.add(path)
@@ -306,7 +314,7 @@ export function foldCrewLog(entries, now, text = new Map(), editsOf = () => []) 
   }
 
   for (const call of snap.trace) {
-    delete call.kind
+    if (!KINDS.has(call.kind)) delete call.kind
     delete call.waitMs
   }
   for (const t of snap.turns) {
@@ -617,7 +625,9 @@ export function isAlive(pid, start) {
   } catch {
     return false
   }
-  return start === undefined || Number(start) === startOf(pid)
+  const started = startOf(pid)
+  // A start time nobody can read here is unknown, not another process's.
+  return start === undefined || started === undefined || Number(start) === started
 }
 
 // The gateway that asked for this server, while it runs. A gateway that was killed leaves the file behind, so the pid decides.

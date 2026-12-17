@@ -788,7 +788,7 @@ test('a light turn and a hook-driven stop are not gated', async ($, on) => {
 test('an unanswered Fable lets Claude stop', async ($, on) => {
   const clock = mock.clock(on)
   engine(on)
-  on('model.complete', () => ({ value: { isAnswered: false, reason: 'aborted' } }))
+  on('model.complete', () => ({ value: { isAnswered: false, reason: 'aborted', usage: USAGE } }))
   await start($)
   for (let i = 0; i < 3; i++) await $.tool.call({ tool: 'Bash', command: `step-${i}` })
   await clock.settle()
