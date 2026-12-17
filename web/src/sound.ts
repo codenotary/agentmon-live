@@ -46,7 +46,7 @@ export const NOTE: Record<WorkKind, number> = { other: 440, shell: 523.25, mcp: 
 // How loud and bright the hum under the notes is, by calls a minute: near silent when nothing runs, fuller as the grid gets busy.
 export function humOf(callsPerMinute: number): { gain: number; cutoff: number } {
   const busy = Math.min(1, Math.max(0, callsPerMinute) / 80)
-  return { gain: callsPerMinute > 0 ? 0.012 + busy * 0.038 : 0, cutoff: 180 + busy * 1400 }
+  return { gain: callsPerMinute > 0 ? 0.03 + busy * 0.07 : 0, cutoff: 400 + busy * 1800 }
 }
 
 // The player: one audio graph, made on the first click (browsers allow sound only after one), a gentle limiter at the end.
@@ -63,14 +63,14 @@ export class Player {
       limiter.threshold.value = -18
       limiter.ratio.value = 6
       const out = ctx.createGain()
-      out.gain.value = 0.7
+      out.gain.value = 1
       out.connect(limiter).connect(ctx.destination)
       const filter = ctx.createBiquadFilter()
       filter.type = 'lowpass'
-      filter.frequency.value = 180
+      filter.frequency.value = 400
       const gain = ctx.createGain()
       gain.gain.value = 0
-      for (const f of [65.41, 65.41 * 1.006, 98]) {
+      for (const f of [130.81, 130.81 * 1.006, 196, 261.63]) {
         const o = ctx.createOscillator()
         o.type = 'sawtooth'
         o.frequency.value = f
@@ -86,6 +86,14 @@ export class Player {
       addEventListener('pointerdown', again, { once: true })
       addEventListener('keydown', again, { once: true })
     }
+  }
+
+  // Played once sound turns on: the scale's notes going up, so you hear at once that it works and how loud it is.
+  hello(): void {
+    const ctx = this.ctx
+    if (!ctx) return
+    const t = ctx.currentTime + 0.05
+    ;[NOTE.shell, NOTE.edit, NOTE.read, NOTE.web].forEach((f, i) => this.tone(f, t + i * 0.09, 'sine', 0.18, 0.5))
   }
 
   stop(): void {
@@ -113,7 +121,7 @@ export class Player {
     for (const c of calls) {
       const when = t0 + ((c.at - first) / span) * 0.9 + Math.random() * 0.06
       if (c.isFailed) this.thud(when)
-      else this.tone(NOTE[c.kind] * (c.isAgent ? 2 : 1), when, c.isAgent ? 'triangle' : 'sine', c.isAgent ? 0.035 : 0.06, 0.22)
+      else this.tone(NOTE[c.kind] * (c.isAgent ? 2 : 1), when, c.isAgent ? 'triangle' : 'sine', c.isAgent ? 0.12 : 0.2, 0.25)
     }
     let after = t0
     for (const c of cues) {
@@ -122,11 +130,11 @@ export class Player {
         this.bell(1046.5, after + 0.14)
       } else if (c.type === 'look') { // falling twice: something went wrong
         for (const k of [0, 0.32]) {
-          this.tone(659.25, after + k, 'triangle', 0.09, 0.16)
-          this.tone(523.25, after + k + 0.13, 'triangle', 0.09, 0.22)
+          this.tone(659.25, after + k, 'triangle', 0.22, 0.16)
+          this.tone(523.25, after + k + 0.13, 'triangle', 0.22, 0.22)
         }
       } else if (c.type === 'done') { // a soft chord going up: finished
-        ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, after + i * 0.07, 'sine', 0.05, 0.6))
+        ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, after + i * 0.07, 'sine', 0.14, 0.6))
       }
       if (c.type !== 'call') after += 0.5
     }
@@ -148,8 +156,8 @@ export class Player {
 
   // A bell: the note and a quiet partial above it, ringing longer.
   private bell(freq: number, when: number): void {
-    this.tone(freq, when, 'sine', 0.11, 0.9)
-    this.tone(freq * 2.76, when, 'sine', 0.02, 0.4)
+    this.tone(freq, when, 'sine', 0.25, 0.9)
+    this.tone(freq * 2.76, when, 'sine', 0.05, 0.4)
   }
 
   // A failed call: a low, short knock that drops in pitch.
@@ -164,7 +172,7 @@ export class Player {
     f.type = 'lowpass'
     f.frequency.value = 500
     g.gain.setValueAtTime(0.0001, when)
-    g.gain.exponentialRampToValueAtTime(0.12, when + 0.01)
+    g.gain.exponentialRampToValueAtTime(0.3, when + 0.01)
     g.gain.exponentialRampToValueAtTime(0.0001, when + 0.28)
     o.connect(f).connect(g).connect(this.out!)
     o.start(when)
