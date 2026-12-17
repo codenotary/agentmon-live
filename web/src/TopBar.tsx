@@ -74,6 +74,10 @@ function SessionPicker({ s, p, sessions }: { s: WebSnapshot; p: Page; sessions: 
       <Select.Portal>
         <Select.Content className="select-menu" position="popper" sideOffset={4}>
           <Select.Viewport>
+            <Select.Item value={ALL_ITEM} className="select-item select-head" data-testid="all-item">
+              <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
+              <Select.ItemText>{allText}</Select.ItemText>
+            </Select.Item>
             {[...sessions].map(([id, x]) => (
               <Select.Item key={id} value={id} className="select-item" title={whereOf(x)}>
                 <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
@@ -82,10 +86,6 @@ function SessionPicker({ s, p, sessions }: { s: WebSnapshot; p: Page; sessions: 
                 <span className="select-detail">{detailOf(x, p, st)}</span>
               </Select.Item>
             ))}
-            <Select.Item value={ALL_ITEM} className="select-item select-foot" data-testid="all-item">
-              <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
-              <Select.ItemText>{allText}</Select.ItemText>
-            </Select.Item>
             {quiet > 0 ? <Select.Item value={CLEAR_ITEM} className="select-item select-foot" data-testid="clear-quiet"><Select.ItemText>{fill(p.clearQuiet, { n: quiet })}</Select.ItemText></Select.Item> : null}
             <Select.Item value={START_ITEM} className="select-item select-foot" data-testid="start-link"><Select.ItemText>{p.startLink}</Select.ItemText></Select.Item>
           </Select.Viewport>
@@ -169,7 +169,7 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
           {isReviewDemo || isAll || !s ? null : <button type="button" className="icon-btn whitespace-nowrap" title={p.allHint} data-testid="all-toggle" onClick={() => setMode('all')}><LayoutGrid size={13} aria-hidden /><span className="max-sm:hidden">{p.allSessions}</span></button>}
           {isReviewDemo ? null : st.mode === 'review' ? (
-            <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('live')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>
+            <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('all')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>
           ) : (
             <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
           )}

@@ -88,18 +88,18 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
   }, [isStill, routes, at])
 
   return (
-    <section className="flow" data-testid="fleet-map" aria-label={p.allMap}>
-      <div className="flow-legend">
+    <section className="fmap" data-testid="fleet-map" aria-label={p.allMap}>
+      <div className="fmap-legend">
         {(['work', 'look', 'wait', 'idle'] as const).map(k => <span key={k} data-look={k}><i aria-hidden />{lookText[k]}</span>)}
       </div>
-      <svg ref={svg} viewBox={`0 0 ${SIZE} ${SIZE}`} className="flow-map">
+      <svg ref={svg} viewBox={`0 0 ${SIZE} ${SIZE}`} className="fmap-map">
         <defs>
-          <pattern id="flow-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r=".8" className="flow-dot" /></pattern>
-          <radialGradient id="flow-wash"><stop offset="0" className="flow-wash-in" /><stop offset="1" className="flow-wash-out" /></radialGradient>
+          <pattern id="fmap-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r=".8" className="fmap-dot" /></pattern>
+          <radialGradient id="fmap-wash"><stop offset="0" className="fmap-wash-in" /><stop offset="1" className="fmap-wash-out" /></radialGradient>
         </defs>
-        <rect width={SIZE} height={SIZE} fill="url(#flow-dots)" />
-        <ellipse cx={MID} cy={MID} rx={MID} ry={MID} fill="url(#flow-wash)" />
-        <g className="flow-terrain" aria-hidden>{TERRAIN.map((d, i) => <path key={i} d={d} />)}</g>
+        <rect width={SIZE} height={SIZE} fill="url(#fmap-dots)" />
+        <ellipse cx={MID} cy={MID} rx={MID} ry={MID} fill="url(#fmap-wash)" />
+        <g className="fmap-terrain" aria-hidden>{TERRAIN.map((d, i) => <path key={i} d={d} />)}</g>
         <g aria-hidden>
           {routes.map(r => {
             const from = at.get(r.session)
@@ -116,12 +116,12 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
             const points = isFresh ? Math.min(MAX_POINTS, Math.max(1, Math.ceil(r.n / 4))) : 0
             const span = row.state === 'active' ? 2.4 + (hashOf(r.kind + r.session) % 12) / 10 : 6
             return (
-              <g key={`${r.session}-${r.kind}`} data-route data-dur={span} data-kind={r.kind} data-failed={r.failed > 0 || undefined} className="flow-route" data-fresh={isFresh || undefined}>
+              <g key={`${r.session}-${r.kind}`} data-route data-dur={span} data-kind={r.kind} data-failed={r.failed > 0 || undefined} className="fmap-route" data-fresh={isFresh || undefined}>
                 <path d={`M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`} />
                 {Array.from({ length: points }, (_, i) => (
                   <g key={i} data-off={(i / points + (hashOf(`${r.session}${i}`) % 7) / 100).toFixed(3)} transform={`translate(${x1} ${y1})`}>
                     <line x1="0" y1="0" x2="0" y2="0" />
-                    <circle r="3.6" className="flow-glow" />
+                    <circle r="3.6" className="fmap-glow" />
                     <circle r="1.7" />
                   </g>
                 ))}
@@ -132,7 +132,7 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
         {WORK_KINDS.map(k => {
           const [x, y] = TOOL_AT[k]
           return (
-            <g key={k} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className="flow-tool" data-used={used.has(k) || undefined} data-kind={k}>
+            <g key={k} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className="fmap-tool" data-used={used.has(k) || undefined} data-kind={k}>
               <rect x="-5" y="-5" width="10" height="10" rx="2" />
               <text y={y < MID ? -11 : 20}>{kindText[k]}</text>
             </g>
@@ -148,7 +148,7 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
             <g
               key={r.id}
               transform={`translate(${place[0].toFixed(1)} ${place[1].toFixed(1)})`}
-              className="flow-node"
+              className="fmap-node"
               data-look={look}
               data-picked={picked === r.id || undefined}
               data-testid="fleet-node"
@@ -166,19 +166,19 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
                 }
               }}
             >
-              <circle r="23" className="flow-halo" />
-              <circle r="16" className="flow-pulse" />
-              <circle r="15" className="flow-ring" />
-              <circle r="11" className="flow-dash" />
-              <circle r="5" className="flow-core" />
-              {Array.from({ length: Math.min(r.agents, 6) }, (_, i) => <circle key={i} r="2.2" className="flow-agent" style={{ transform: `rotate(${(i / Math.min(r.agents, 6)) * 360}deg) translateY(-20px)` }} />)}
-              <text y="34" className="flow-name">{name.length > 26 ? `${name.slice(0, 25)}…` : name}</text>
-              <text y="48" className="flow-status">{status}</text>
+              <circle r="23" className="fmap-halo" />
+              <circle r="16" className="fmap-pulse" />
+              <circle r="15" className="fmap-ring" />
+              <circle r="11" className="fmap-dash" />
+              <circle r="5" className="fmap-core" />
+              {Array.from({ length: Math.min(r.agents, 6) }, (_, i) => <circle key={i} r="2.2" className="fmap-agent" style={{ transform: `rotate(${(i / Math.min(r.agents, 6)) * 360}deg) translateY(-20px)` }} />)}
+              <text y="34" className="fmap-name">{name.length > 26 ? `${name.slice(0, 25)}…` : name}</text>
+              <text y="48" className="fmap-status">{status}</text>
             </g>
           )
         })}
       </svg>
-      <div className="flow-foot">
+      <div className="fmap-foot">
         <span>{fill(p.allMapFoot, { n: rows.length, a: agents })}</span>
         <span>{p.allMapHint}</span>
       </div>

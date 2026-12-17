@@ -1193,3 +1193,28 @@ test('the flow map draws a route from each session to each kind of tool it used 
   assert.deepEqual(routes.map(r => [r.session, r.kind, r.n, r.failed]), [['a', 'edit', 1, 0], ['a', 'read', 1, 0], ['b', 'shell', 2, 1]])
   assert.equal(routes[2].lastAt, now - 2000)
 })
+
+test('the sound of all sessions: a note per new call by kind, cues when a session waits, needs a look or finishes, a quiet start', async () => {
+  const { cuesOf, newHeard, humOf, NOTE, MAX_NOTES } = await import('../../web/src/sound.ts')
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const snap = (id, trace) => [id, { ...fixture, session: { id, cwd: `/x/${id}` }, trace }]
+  const heard = newHeard()
+  // The first snapshot of a session plays nothing, so opening the page is quiet.
+  assert.deepEqual(cuesOf(heard, new Map([snap('a', [call('1', now - 3000, 'Bash')])]), new Set(), new Map([['a', 'work']])), [])
+  const next = new Map([snap('a', [call('1', now - 3000, 'Bash'), call('3', now - 1000, 'Grep'), call('2', now - 2000, 'Edit', { isFailed: true, agentId: 'x' })])])
+  const cues = cuesOf(heard, next, new Set(), new Map([['a', 'wait']]))
+  assert.deepEqual(cues.map(c => c.type === 'call' ? [c.kind, c.isFailed, c.isAgent] : c.type), [['edit', true, true], ['read', false, false], 'wait'])
+  // Nothing new, nothing played; finishing work plays its chord; an urgent item its tone.
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'wait']])), [])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'work']])), [])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'idle']])).map(c => c.type), ['done'])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'look']])).map(c => c.type), ['look'])
+  // A burst keeps only the newest notes.
+  const many = Array.from({ length: 40 }, (_, i) => call(`m${i}`, now - 40_000 + i * 1000, 'Read'))
+  assert.equal(cuesOf(heard, new Map([snap('a', [...next.get('a').trace, ...many])]), new Set(), new Map([['a', 'look']])).length, MAX_NOTES)
+  // Each kind its own note; the hum is silent with no calls and grows with them.
+  assert.equal(new Set(Object.values(NOTE)).size, Object.keys(NOTE).length)
+  assert.equal(humOf(0).gain, 0)
+  assert.ok(humOf(60).gain > humOf(10).gain && humOf(60).cutoff > humOf(10).cutoff)
+})

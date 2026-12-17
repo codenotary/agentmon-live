@@ -142,7 +142,7 @@ export function App() {
   useEffect(() => {
     if (sections.length === 0 || !isFirstDraw.current) return
     isFirstDraw.current = false
-    if (location.hash) {
+    if (location.hash.startsWith('#section-')) {
       setCollapsed(location.hash.replace('#section-', ''), false)
       document.getElementById(location.hash.slice(1))?.scrollIntoView()
     }

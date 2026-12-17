@@ -322,7 +322,10 @@
       "allAgents": "subagents {n}",
       "allRate": "{usd} a minute",
       "allMapFoot": "{n} sessions · {a} subagents",
-      "allMapHint": "Click a session to see it, double-click to open it"
+      "allMapHint": "Click a session to see it, double-click to open it",
+      "allSoundOn": "Sound on",
+      "allSoundOff": "Sound off",
+      "allSoundHint": "Hear the sessions: a note for each call, pitched by its kind of tool, a knock when one fails, a chime when one waits for you, a falling tone for an urgent item, a chord when one finishes; the hum under it grows with the calls a minute."
     },
     "status": {
       "running": "running",
