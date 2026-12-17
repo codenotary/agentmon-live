@@ -273,7 +273,7 @@ if (typeof window !== 'undefined') {
 
 const focusKeys = (s: WebSnapshot | undefined) => s?.focus?.map(f => f.key).join('\n')
 
-// Only the session on screen redraws at once; a hidden tab waits too, unless what needs the person changed, which the tab title shows.
+// Only a session on screen redraws at once; a hidden tab waits too, unless what needs the person changed, which the tab title shows.
 const savedEvents = new Map<string, string>()
 function received(id: string, snapshot: WebSnapshot, age = 0): void {
   if (dismissed.has(id)) {
@@ -297,7 +297,8 @@ function received(id: string, snapshot: WebSnapshot, age = 0): void {
   }
   // At once, not on the next watch: a fresh snapshot ends "no signal", and an old replay starts it.
   state = { ...state, silent: silentIds(state.receivedAt, now) }
-  const isShown = currentOf(state)?.session.id === id
+  // The page of all sessions has every session on screen.
+  const isShown = state.mode === 'all' || currentOf(state)?.session.id === id
   if (isShown && (!document.hidden || focusKeys(snapshot) !== before)) emit()
   else emitSoon()
   if (wantSlot && snapshot.session.slot === wantSlot) followSlot()

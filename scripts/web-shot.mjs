@@ -310,6 +310,25 @@ await page.waitForSelector('[data-testid=fleet]', { timeout: 3000 }).catch(() =>
 await page.locator('[data-testid=fleet-tile]:has-text("other-project")').click()
 await page.waitForSelector('#section-overview', { timeout: 2000 }).catch(() => problems.push('all sessions: a tile did not open its session'))
 if (!(await page.locator('#picker').textContent()).includes('other-project')) problems.push('all sessions: a tile opened another session')
+// Here the switch names the page, so choosing the session shown last is a change and opens it.
+await page.click('[data-testid=all-toggle]')
+await page.waitForSelector('[data-testid=fleet]')
+if (!(await page.locator('#picker').textContent()).includes('All sessions')) problems.push('all sessions: the switch names one session')
+await page.click('#picker')
+await page.click('[role=option]:has-text("other-project")')
+await page.waitForSelector('#section-overview', { timeout: 2000 }).catch(() => problems.push('all sessions: the switch did not open the session shown last'))
+// Every session is on screen here: one that is not the shown one shows at once, not at the next quiet redraw 5 s later.
+await page.goto(`${url}#sessions`)
+await page.waitForSelector('[data-testid=fleet-tile]')
+await page.waitForTimeout(500)
+const third = { ...other, session: { ...other.session, cwd: '/home/dev/third-project' } }
+await fetch(`${url.slice(0, -1)}/state/third`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(third) })
+await page.waitForSelector('[data-testid=fleet-tile]:has-text("third-project")', { timeout: 2000 }).catch(() => problems.push('all sessions: another session showed late'))
+// The server takes a write, a DELETE too, only as JSON.
+await fetch(`${url.slice(0, -1)}/state/third`, { method: 'DELETE', headers: { 'content-type': 'application/json' } })
+await page.waitForFunction(() => document.querySelectorAll('[data-testid=fleet-tile]').length === 2, null, { timeout: 3000 }).catch(() => problems.push('all sessions: an ended session stayed'))
+await page.locator('[data-testid=fleet-tile]:has-text("other-project")').click()
+await page.waitForSelector('#section-overview')
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
 phone.on('pageerror', e => problems.push(`all sessions, phone: ${e.message}`))
 await phone.goto(`${url}#sessions`)

@@ -61,11 +61,14 @@ function SessionPicker({ s, p, sessions }: { s: WebSnapshot; p: Page; sessions: 
   const st = useStore()
   const names = sessionNames(sessions)
   const quiet = quietSessions(st).length
+  // On the page of all sessions the switch names that page, so each session in its list is a change and opens it.
+  const isAll = st.mode === 'all'
+  const allText = `${p.allSessions} (${sessions.size})`
   return (
-    <Select.Root value={s.session.id} onValueChange={choose}>
-      <Select.Trigger className="select-trigger" id="picker" aria-label={`${whereOf(s)}, ${s.v === 1 ? stateWord(s, p, st) : ''}`} title={whereOf(s)}>
-        <StateDot s={s} p={p} />
-        <span className="min-w-0 flex-1 truncate text-left"><Select.Value>{whereOf(s)}</Select.Value></span>
+    <Select.Root value={isAll ? ALL_ITEM : s.session.id} onValueChange={choose}>
+      <Select.Trigger className="select-trigger" id="picker" aria-label={isAll ? allText : `${whereOf(s)}, ${s.v === 1 ? stateWord(s, p, st) : ''}`} title={isAll ? allText : whereOf(s)}>
+        {isAll ? null : <StateDot s={s} p={p} />}
+        <span className="min-w-0 flex-1 truncate text-left"><Select.Value>{isAll ? allText : whereOf(s)}</Select.Value></span>
         <Select.Icon><ChevronDown size={14} className="flex-none text-ink-3" aria-hidden /></Select.Icon>
       </Select.Trigger>
       <Select.Portal>
@@ -79,7 +82,10 @@ function SessionPicker({ s, p, sessions }: { s: WebSnapshot; p: Page; sessions: 
                 <span className="select-detail">{detailOf(x, p, st)}</span>
               </Select.Item>
             ))}
-            {st.mode === 'all' ? null : <Select.Item value={ALL_ITEM} className="select-item select-foot" data-testid="all-item"><Select.ItemText>{p.allSessions} ({sessions.size})</Select.ItemText></Select.Item>}
+            <Select.Item value={ALL_ITEM} className="select-item select-foot" data-testid="all-item">
+              <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
+              <Select.ItemText>{allText}</Select.ItemText>
+            </Select.Item>
             {quiet > 0 ? <Select.Item value={CLEAR_ITEM} className="select-item select-foot" data-testid="clear-quiet"><Select.ItemText>{fill(p.clearQuiet, { n: quiet })}</Select.ItemText></Select.Item> : null}
             <Select.Item value={START_ITEM} className="select-item select-foot" data-testid="start-link"><Select.ItemText>{p.startLink}</Select.ItemText></Select.Item>
           </Select.Viewport>
