@@ -144,6 +144,9 @@ const forbid = res => reply(res, 403, 'text/plain', 'forbidden')
 
 // Kiro Crew's gateway hands its dashboard's visitors on to the backend it spawned under /api/, each request signed with the app's secret and a fresh nonce.
 // shortcut: only bodiless requests pass, which is all the page sends; hash the body when a proxied request carries one.
+// The hashes a page's inline scripts run by. A browser reads CRLF in a page as LF before it hashes a script, so this does too: a Windows checkout writes app.html with CRLF.
+export const inlineHashes = html => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`)
+
 const EMPTY_SHA = createHash('sha256').update('').digest('hex')
 const KEEP_NONCES = 1000
 export function isKiroProxy(req, seen, now = Date.now()) {
@@ -200,7 +203,7 @@ function serve(port, fixture, isOpen) {
   // In memory, so a plugin update that removes this folder leaves a running server whole.
   const page = readFileSync(join(HERE, 'app.html'))
   // The page's own inline script (the theme, set before the first paint) runs by its hash; any other inline script does not.
-  const inline = [...page.toString('utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`)
+  const inline = inlineHashes(page.toString('utf8'))
   HEADERS['content-security-policy'] = `default-src 'self'; script-src ${["'self'", ...inline].join(' ')}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
   const assets = new Map(Object.entries(ASSETS).map(([path, type]) => [path, { type, body: readFileSync(join(HERE, path)) }]))
   const fonts = new Map(FONTS.map(f => [f, readFileSync(join(HERE, 'fonts', f))]))

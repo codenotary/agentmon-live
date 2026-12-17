@@ -168,6 +168,7 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
     if (!isSound) return
     const pl = new Player()
     pl.start()
+    pl.hello()
     player.current = pl
     heard.current = newHeard()
     return () => {

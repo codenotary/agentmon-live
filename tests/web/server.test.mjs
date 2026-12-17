@@ -716,3 +716,13 @@ test('a session that ended is replayed to a later reader, after the live ones, w
   assert.ok(text.indexOf('"id":"here"') < text.indexOf('"id":"gone"'))
   assert.match(text, /"id":"gone","snapshot":\{"v":1,"was":"gone"\},"age":\d+/)
 })
+
+test('the page\'s inline script runs by the hash a browser computes, also from a Windows checkout with CRLF', async () => {
+  const { inlineHashes } = await import('../../server/web.mjs')
+  const lf = '<html><script>\n// theme\ndocument.x = 1\n</script><script type="module" src="./app.js"></script></html>'
+  const crlf = lf.replace(/\n/g, '\r\n')
+  // A browser reads the script text with LF only; that is what it hashes.
+  const browser = `'sha256-${createHash('sha256').update('\n// theme\ndocument.x = 1\n').digest('base64')}'`
+  assert.deepEqual(inlineHashes(lf), [browser])
+  assert.deepEqual(inlineHashes(crlf), [browser])
+})
