@@ -495,7 +495,7 @@ html.theme-fade, html.theme-fade * { transition: background-color .15s, color .1
 .flow-legend { justify-content: flex-start; }
 .flow-legend i { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 7px var(--c); }
 .flow-legend [data-look=work] { --c: #4cddbe; } .flow-legend [data-look=look] { --c: #ff826c; } .flow-legend [data-look=wait] { --c: #f7b753; } .flow-legend [data-look=idle] { --c: #8d99a8; }
-.flow-map { display: block; width: 100%; max-width: 640px; margin: auto; overflow: visible; }
+.flow-map { display: block; width: 100%; max-width: 708px; margin: auto; overflow: visible; }
 .flow-dot { fill: #6c9caf; opacity: .2; }
 .flow-wash-in { stop-color: #285565; stop-opacity: .25; }
 .flow-wash-out { stop-color: #172733; stop-opacity: 0; }

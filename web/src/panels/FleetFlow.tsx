@@ -5,13 +5,13 @@ import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
 
 // The flow map: the kinds of tool on a ring at the edge, the sessions inside, and from each session a route to every kind it used in the last ten minutes, with calls running along it as glowing points.
-const SIZE = 470
+const SIZE = 520
 const MID = SIZE / 2
-const TOOL_R = 205
-// Where each kind of tool sits on the edge, clockwise from the top.
+// Where each kind of tool sits, clockwise from the top, beyond the reach of a session's ring (INNER plus its halo).
+const TOOL_R = 230
 const TOOL_AT = Object.fromEntries(WORK_KINDS.map((k, i) => {
   const a = (i / WORK_KINDS.length) * Math.PI * 2
-  return [k, [MID + Math.sin(a) * TOOL_R, MID - Math.cos(a) * TOOL_R * 0.92]]
+  return [k, [MID + Math.sin(a) * TOOL_R, MID - Math.cos(a) * TOOL_R]]
 })) as Record<WorkKind, [number, number]>
 // A call older than this leaves its route drawn but sends nothing along it.
 const FRESH_MS = 3 * 60_000
@@ -134,7 +134,7 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
           return (
             <g key={k} transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className="flow-tool" data-used={used.has(k) || undefined} data-kind={k}>
               <rect x="-5" y="-5" width="10" height="10" rx="2" />
-              <text y={y > MID + 60 ? -11 : 20}>{kindText[k]}</text>
+              <text y={y < MID ? -11 : 20}>{kindText[k]}</text>
             </g>
           )
         })}
