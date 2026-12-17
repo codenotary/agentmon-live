@@ -29,9 +29,20 @@ const sessions = {
   infra: { cwd: '/home/dev/infra', usd: 7.9, ctx: 88, agents: [agent('b1', 'waiting', 'Approve the plan')] },
   ml: { cwd: '/home/dev/ranker', usd: 1.2, ctx: 15 },
 }
+const tools = ['Read', 'Bash', 'Edit', 'Grep', 'Bash', 'Read', 'Agent', 'Edit', 'WebFetch', 'mcp__github__search_code', 'Bash', 'Write']
 const traces = Object.fromEntries(Object.keys(sessions).map(id => [id, []]))
 let n = 0
-const tools = ['Read', 'Grep', 'Edit', 'Bash', 'Glob', 'Write']
+// Half an hour of history, busier lately, so the chart has a shape from the start.
+for (const [id, s] of Object.entries(sessions)) {
+  if (s.idle) continue
+  for (let m = 30; m >= 1; m -= 1) {
+    const count = Math.round((2 + Math.random() * 4) * (1 + Math.sin(m / 5) * 0.6) * (s.agents?.length ? 1.6 : 1))
+    for (let i = 0; i < count; i += 1) {
+      n += 1
+      traces[id].push({ id: `h${n}`, at: Date.now() - m * 60_000 + Math.random() * 60_000, who: 'main session', tool: tools[n % tools.length], what: 'src/app.ts', ms: 120, isFailed: Math.random() < 0.05 })
+    }
+  }
+}
 
 function snapshotOf(id) {
   const s = sessions[id]
@@ -64,7 +75,7 @@ function feed() {
       const fromAgent = s.agents?.length && Math.random() < 0.6 ? s.agents[n % s.agents.length].id : undefined
       traces[id].push({ id: `c${n}`, at: now(), who: fromAgent ? 'agent' : 'main session', tool: tools[n % tools.length], what: 'src/app.ts', ms: 120, isFailed: Math.random() < 0.08, agentId: fromAgent })
     }
-    traces[id] = traces[id].slice(-200)
+    traces[id] = traces[id].slice(-500)
     s.usd += Math.random() * 0.04
   }
 }

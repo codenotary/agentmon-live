@@ -1,23 +1,16 @@
 import NumberFlow from '@number-flow/react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Tone } from '../format.ts'
 import { dur, time, usdText } from '../format.ts'
-import { fleetOf, peakOf, pushSample, rateOf, sharesOf, tickerOf, type Fleet as FleetData, type FleetState, type Sample, type TickerItem } from '../fleet.ts'
-import { bandTone, fill, paceOf } from '../kpi.ts'
+import { activityOf, fleetOf, mixOf, paceWord, pushSample, rateOf, tickerOf, type Fleet as FleetData, type FleetRow, type FleetState, type Pace, type Sample, type TickerItem, type WorkKind } from '../fleet.ts'
+import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
 import { openSession, useStore, useTick } from '../store.ts'
-import { toneVar } from '../ui/Pill.tsx'
-import { Sparkline } from '../ui/Sparkline.tsx'
 import { FleetSonar } from './FleetSonar.tsx'
 
-const COST_ROWS = 6
-const NEED_ROWS = 5
-const RUN_ROWS = 6
 // The page keeps half an hour of what it saw, one sample every few seconds.
 const SAMPLE_MS = 5000
 const SAMPLES = 360
-const PANEL_MS = 11_000
 const TICKER_MS = 7000
 
 const stateWords = (p: Page): Record<FleetState, string> => ({ waiting: p.allWaiting, active: p.live, idle: p.idle, silent: p.noSignal })
@@ -32,114 +25,6 @@ function Clock({ lang, resetsAt, p }: { lang: string; resetsAt?: number; p: Page
       <span>{new Date(now).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
       {resetsAt && resetsAt > now ? <span className="hidden md:inline">{fill(p.allResets, { t: hhmm(resetsAt) })}</span> : null}
     </div>
-  )
-}
-
-function Hero({ label, note, tone, isFirst, children, after }: { label: string; note?: ReactNode; tone?: 'signal'; isFirst?: boolean; children: ReactNode; after?: ReactNode }) {
-  return (
-    <div className={`fleet-hero ${isFirst ? 'first' : ''}`}>
-      <span className="fleet-label">{label}</span>
-      <span className={`fleet-number ${tone ?? ''}`}>{children}</span>
-      {note ? <span className="fleet-note">{note}</span> : null}
-      {after}
-    </div>
-  )
-}
-
-// Half a circle with a needle that settles and trembles, like a meter: the zones say where a value turns bad.
-const ANGLE = (pct: number) => -90 + (Math.max(0, Math.min(100, pct)) / 100) * 180
-function Dial({ label, pct, zones, note, tick }: { label: string; pct?: number; zones: readonly { to: number; tone: Tone }[]; note?: string; tick?: number }) {
-  const arc = (from: number, to: number) => {
-    const at = (v: number) => {
-      const a = (ANGLE(v) * Math.PI) / 180
-      return `${50 + Math.sin(a) * 40},${52 - Math.cos(a) * 40}`
-    }
-    return `M${at(from)} A40,40 0 0 1 ${at(to)}`
-  }
-  return (
-    <figure className="fleet-dial" role="img" aria-label={`${label}: ${pct === undefined ? '—' : `${Math.round(pct)}%`}${note ? `, ${note}` : ''}`}>
-      <svg viewBox="0 0 100 60" aria-hidden>
-        {zones.map((z, i) => <path key={i} d={arc(zones[i - 1]?.to ?? 0, z.to)} stroke={toneVar(z.tone)} className="fleet-dial-zone" />)}
-        {tick === undefined ? null : <line x1="50" y1="8" x2="50" y2="16" className="fleet-dial-tick" style={{ transform: `rotate(${ANGLE(tick)}deg)` }} />}
-        {pct === undefined ? null : (
-          <g className="fleet-needle" style={{ transform: `rotate(${ANGLE(pct)}deg)` }}>
-            <g className="pin-wobble"><line x1="50" y1="52" x2="50" y2="17" /></g>
-          </g>
-        )}
-        <circle cx="50" cy="52" r="4" className="fleet-dial-hub" />
-      </svg>
-      <figcaption>
-        <b className="block font-display text-[28px] leading-none text-heading tabular-nums">{pct === undefined ? '—' : <NumberFlow value={Math.round(pct)} suffix="%" />}</b>
-        <span className="fleet-label">{label}</span>
-        {note ? <span className="block text-xs text-ink-3">{note}</span> : null}
-      </figcaption>
-    </figure>
-  )
-}
-
-function Bars({ rows, empty }: { rows: { id: string; name: string; pct: number; mark?: number; value: string; tone?: Tone; open?: boolean }[]; empty: string }) {
-  if (rows.length === 0) return <p className="text-ink-3">{empty}</p>
-  return (
-    <ul className="flex flex-col gap-2.5">
-      {rows.map(r => (
-        <li key={r.id}>
-          <button type="button" className="fleet-bar-row" onClick={() => openSession(r.id)} title={r.name}>
-            <span className="truncate font-bold text-heading">{r.name}</span>
-            <span className="fleet-cost">
-              <i style={{ width: `${Math.max(2, Math.min(100, r.pct))}%`, background: r.tone ? toneVar(r.tone) : undefined }} />
-              {r.mark === undefined ? null : <em style={{ left: `${Math.min(100, r.mark)}%` }} />}
-            </span>
-            <span className="font-bold text-heading tabular-nums">{r.value}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-// Panels that take turns, like a broadcast; pointing at one, or choosing a dot, holds it, and letting go goes on from where it was, as the progress line does.
-function Pager({ panels, label }: { panels: { key: string; title: string; note?: string; body: ReactNode }[]; label: (n: number) => string }) {
-  const [at, setAt] = useState(0)
-  const [isHeld, setHeld] = useState(false)
-  const [round, setRound] = useState(0)
-  const left = useRef(PANEL_MS)
-  useEffect(() => {
-    left.current = PANEL_MS
-  }, [round])
-  useEffect(() => {
-    if (isHeld || panels.length < 2) return
-    const started = Date.now()
-    const timer = setTimeout(() => {
-      setAt(i => (i + 1) % panels.length)
-      setRound(n => n + 1)
-    }, left.current)
-    return () => {
-      clearTimeout(timer)
-      left.current = Math.max(0, left.current - (Date.now() - started))
-    }
-  }, [isHeld, panels.length, round])
-  const index = at % Math.max(1, panels.length)
-  const panel = panels[index]
-  if (!panel) return null
-  return (
-    <section className="fleet-pager" data-testid="fleet-pager" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
-      <header className="flex items-center gap-3">
-        <h2 className="fleet-subhead">{panel.title}</h2>
-        <span className="ml-auto flex" role="tablist">
-          {panels.map((x, i) => (
-            <button key={x.key} type="button" role="tab" aria-selected={i === index} aria-label={label(i + 1)} className="fleet-dot-button" onClick={() => {
-              setAt(i)
-              setRound(n => n + 1)
-            }} />
-          ))}
-        </span>
-      </header>
-      <div key={`${panel.key}-${round}`} className="fleet-panel" data-panel={panel.key}>
-        {panel.body}
-        {panel.note ? <p className="mt-3 text-xs text-ink-3">{panel.note}</p> : null}
-      </div>
-      <i key={`progress-${round}`} className="fleet-progress" data-held={isHeld || panels.length < 2 || undefined} style={{ animationDuration: `${PANEL_MS}ms` }} aria-hidden />
-    </section>
   )
 }
 
@@ -171,6 +56,54 @@ function Ticker({ head, items }: { head: string; items: readonly TickerItem[] })
   )
 }
 
+// Money that runs like a meter: from what it showed toward each new total, at an even pace over the time a snapshot takes to come, never past the true sum.
+const RUN_MS = 5000
+function RunningUsd({ value, testId }: { value: number; testId?: string }) {
+  const out = useRef<HTMLSpanElement>(null)
+  const move = useRef({ from: value, to: value, start: 0 })
+  useEffect(() => {
+    const m = move.current
+    const shown = m.start ? m.from + (m.to - m.from) * Math.min(1, (performance.now() - m.start) / RUN_MS) : value
+    move.current = { from: Math.min(shown, value), to: value, start: performance.now() }
+  }, [value])
+  useEffect(() => {
+    let frame = 0
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const draw = () => {
+      const m = move.current
+      const shown = still ? m.to : m.from + (m.to - m.from) * Math.min(1, (performance.now() - m.start) / RUN_MS)
+      if (out.current) out.current.textContent = usdText(shown)
+      frame = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return <span ref={out} className="tabular-nums" data-testid={testId}>{usdText(value)}</span>
+}
+
+// A line of the last minutes under a large figure, its newest point breathing at the end.
+function Line({ points, tone, label }: { points: readonly number[]; tone: 'work' | 'alarm'; label: string }) {
+  if (points.length < 2) return <span className="fleet-line" aria-hidden />
+  const top = Math.max(1, ...points)
+  const x = (i: number) => (i / (points.length - 1)) * 100
+  const y = (v: number) => 31 - (v / top) * 27
+  return (
+    <span className="fleet-line" data-tone={tone} role="img" aria-label={`${label}: ${points.join(', ')}`}>
+      <svg viewBox="0 0 100 34" preserveAspectRatio="none" aria-hidden>
+        <polyline points={points.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
+      </svg>
+      <i style={{ top: `${(y(points.at(-1)!) / 34) * 100}%` }} aria-hidden />
+    </span>
+  )
+}
+
+type Look = 'work' | 'wait' | 'look' | 'idle' | 'off'
+const lookOf = (r: FleetRow): Look => (r.state === 'silent' ? 'off' : r.state === 'waiting' ? 'wait' : r.need !== undefined ? 'look' : r.state === 'active' ? 'work' : 'idle')
+const nameOf = (r: FleetRow) => (r.label ? `${r.project} · ${r.label}` : r.project)
+
+const KIND_ORDER: readonly WorkKind[] = ['shell', 'edit', 'read', 'agent', 'web', 'mcp', 'other']
+const LIST_ROWS = 8
+
 function headline(f: FleetData, p: Page): string {
   const { kind, row } = f.head
   if (kind === 'waits' && row) return fill(p.allHeadWaits, { name: row.name, what: row.doing || p.allWaiting })
@@ -188,10 +121,22 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
   // With the server gone, no session's state can be trusted.
   const f = useMemo(() => fleetOf(sessions, isDown ? new Set(sessions.keys()) : silent), [sessions, silent, isDown])
   const words = useMemo(() => stateWords(p), [p])
-  const shares = sharesOf(f.counts)
+  const quiet = isDown ? new Set(sessions.keys()) : silent
+  // Whole minutes: a new one starts the chart, so it moves on the minute, not each second.
+  const minute = Math.floor(Date.now() / 60_000)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const activity = useMemo(() => activityOf(sessions, quiet, (minute + 1) * 60_000), [sessions, quiet, minute])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const mix = useMemo(() => mixOf(sessions, quiet, Date.now()), [sessions, quiet, minute])
+  const full = activity.calls.slice(0, -1)
+  const lastMinute = full.at(-1) ?? 0
+  const paceIs = paceWord(activity.calls)
+  const paceText: Record<Pace, string> = { busy: p.allPaceBusy, normal: p.allPaceNormal, quiet: p.allPaceQuiet }
+  const kindText: Record<WorkKind, string> = { shell: p.allKindShell, edit: p.allKindEdit, read: p.allKindRead, agent: p.allKindAgent, web: p.allKindWeb, mcp: p.allKindMcp, other: p.allKindOther }
+  const lookText: Record<Look, string> = { work: p.live, wait: p.allWaiting, look: p.allStopLook, idle: p.idle, off: p.noSignal }
 
   // What the page saw over time: kept here, so it starts when the page opens.
-  // shortcut: the history lives in this tab only, so a reload starts the spend rate and the peak afresh; keep it on the server if people want it across reloads.
+  // shortcut: the history lives in this tab only, so a reload starts the spend rate and the waiting line afresh; keep it on the server if people want it across reloads.
   const samples = useRef<Sample[]>([])
   const latest = useRef(f)
   latest.current = f
@@ -200,71 +145,18 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
     const last = samples.current.at(-1)
     if (last && at - last.at < SAMPLE_MS) return
     const fl = latest.current
-    samples.current = pushSample(samples.current, { at, usd: Object.fromEntries(fl.rows.filter(r => !r.isOld).map(r => [r.id, r.usd])), waiting: fl.counts.waiting }, SAMPLES)
+    samples.current = pushSample(samples.current, { at, usd: Object.fromEntries(fl.rows.filter(r => !r.isOld).map(r => [r.id, r.usd])), waiting: fl.counts.waiting + fl.rows.filter(r => r.state !== 'waiting' && r.need !== undefined).length }, SAMPLES)
   }, [tick])
   const rate = rateOf(samples.current)
-  const peak = peakOf(samples.current)
-  const waitLine = samples.current.map(s => s.waiting)
-  const usdLine = samples.current.map(s => Object.values(s.usd).reduce((a, b) => a + b, 0))
+  const needLine = samples.current.map(s => s.waiting)
+  const toLook = f.rows.filter(r => r.state !== 'waiting' && r.state !== 'silent' && r.need !== undefined).length
+  const needs = f.counts.waiting + toLook
 
+  // The session the detail below the list shows: the one picked, else the sonar's first stop, else the first.
+  const [picked, setPicked] = useState<string>()
+  const list = f.rows.filter(r => !r.isOld).slice(0, LIST_ROWS)
+  const shown = f.rows.find(r => r.id === picked) ?? f.stops[0]?.row ?? list[0]
   const now = Date.now()
-  const pace = paceOf('five_hour', f.quotaResetsAt, now)
-  const fullest = f.rows.filter(r => r.ctxPct !== undefined && r.state !== 'silent').sort((a, b) => (b.ctxPct ?? 0) - (a.ctxPct ?? 0))[0]
-  const costs = f.rows.filter(r => r.usd > 0).sort((a, b) => b.usd - a.usd).slice(0, COST_ROWS)
-  const top = costs[0]?.usd ?? 0
-  const contexts = f.rows.filter(r => r.ctxPct !== undefined && r.state !== 'silent').sort((a, b) => (b.ctxPct ?? 0) - (a.ctxPct ?? 0)).slice(0, COST_ROWS)
-  const needs = f.rows.filter(r => r.need !== undefined).slice(0, NEED_ROWS)
-  const running = f.running.slice(0, RUN_ROWS)
-  const agents = f.rows.reduce((n, r) => n + r.agents, 0)
-
-  const panels = [
-    {
-      key: 'dials',
-      title: p.allDials,
-      body: (
-        <div className="grid grid-cols-3 gap-2">
-          <Dial label={p.quota5h} pct={f.quotaPct} tick={pace} zones={[{ to: 70, tone: 'good' }, { to: 90, tone: 'warn' }, { to: 100, tone: 'bad' }]} note={f.quotaResetsAt ? fill(p.allResets, { t: hhmm(f.quotaResetsAt) }) : undefined} />
-          <Dial label={p.cacheHit} pct={f.cachePct} zones={[{ to: 50, tone: 'bad' }, { to: 80, tone: 'warn' }, { to: 100, tone: 'good' }]} />
-          <Dial label={p.allFullest} pct={fullest?.ctxPct} tick={fullest?.compactAt} zones={[{ to: 60, tone: 'good' }, { to: 85, tone: 'warn' }, { to: 100, tone: 'bad' }]} note={fullest?.name} />
-        </div>
-      ),
-    },
-    { key: 'cost', title: p.allCost, body: <Bars empty={p.none} rows={costs.map(r => ({ id: r.id, name: r.name, pct: top > 0 ? (r.usd / top) * 100 : 0, value: usdText(r.usd) }))} /> },
-    { key: 'context', title: p.allContextBy, note: p.allContextNote, body: <Bars empty={p.none} rows={contexts.map(r => ({ id: r.id, name: r.name, pct: r.ctxPct ?? 0, mark: r.compactAt, value: `${Math.round(r.ctxPct ?? 0)}%`, tone: bandTone(r.ctxPct ?? 0, 60, 85) }))} /> },
-    {
-      key: 'running',
-      title: p.allRunning,
-      body: running.length === 0 ? <p className="text-ink-3">{p.none}</p> : (
-        <ul className="flex flex-col gap-2">
-          {running.map(c => (
-            <li key={c.id}>
-              <button type="button" className="fleet-run" onClick={() => openSession(c.session)}>
-                <i className={`fleet-run-dot ${c.isAgent ? 'agent' : ''}`} aria-hidden />
-                <span className="min-w-0 truncate"><b className="text-heading">{c.name}</b> <span className="text-ink-2">{c.what}</span></span>
-                <span className="tabular-nums text-ink-3">{dur(Math.max(0, now - c.startedAt))}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ),
-    },
-    {
-      key: 'needs',
-      title: p.needsAttention,
-      body: needs.length === 0 ? <p className="text-ink-3">{p.allNothing}</p> : (
-        <ul className="flex flex-col gap-1.5">
-          {needs.map(r => (
-            <li key={r.id}>
-              <button type="button" className="fleet-need" data-testid="fleet-need" onClick={() => openSession(r.id)}>
-                <span className="truncate font-bold text-heading">{r.name}</span>
-                <span className="line-clamp-2 text-ink-2">{r.need}{r.urgent > 1 ? ` ${fill(p.allMore, { n: r.urgent - 1 })}` : ''}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ),
-    },
-  ]
 
   return (
     <div className="fleet fade-in" data-testid="fleet">
@@ -275,38 +167,67 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
       </header>
       <div className="fleet-grid">
         <FleetSonar fleet={f} sessions={sessions} p={p} words={words} isStill={isDown} onOpen={openSession} />
-        <div className="flex min-w-0 flex-col gap-6">
-          <div className="fleet-heroes">
-            <Hero label={p.allWorking} note={fill(p.allListed, { n: f.rows.length })} isFirst><NumberFlow value={f.counts.active} /></Hero>
-            <Hero
-              label={p.allWaiting}
-              tone={f.counts.waiting > 0 ? 'signal' : undefined}
-              note={f.longestWaitMs === undefined ? (f.counts.waiting > 0 ? undefined : p.allNoneWaiting) : fill(p.allLongest, { t: dur(f.longestWaitMs) })}
-              after={waitLine.length > 1 && peak && peak.n > 0 ? (
-                <span className="mt-1 block max-w-40">
-                  <Sparkline points={waitLine} label={p.allWaiting} className="h-6 w-full" />
-                  <span className="text-[11px] text-ink-3">{fill(p.allPeak, { n: peak.n, t: hhmm(peak.at) })}</span>
-                </span>
-              ) : null}
-            >
-              <NumberFlow value={f.counts.waiting} />
-            </Hero>
-            <Hero
-              label={p.allSpent}
-              note={rate === undefined ? (f.quotaPct === undefined ? undefined : `${p.quota5h} ${Math.round(f.quotaPct)}%`) : fill(p.allRate, { usd: usdText(rate) })}
-              after={usdLine.length > 1 ? <Sparkline points={usdLine} label={p.allSpent} className="mt-1 h-6 w-full max-w-40" /> : null}
-            >
-              <NumberFlow value={f.usd} locales="en-US" format={{ style: 'currency', currency: 'USD' }} />
-            </Hero>
+        <div className="flex min-w-0 flex-col gap-7">
+          <div className="fleet-stats">
+            <div>
+              <h2 className="fleet-label">{p.allCallsMin}{paceIs ? <i className="fleet-chip" data-tone={paceIs}>{paceText[paceIs]}</i> : null}</h2>
+              <b className="fleet-big"><NumberFlow value={lastMinute} /></b>
+              <span className="fleet-note">{fill(p.allCallsNote, { failed: mix.failed, pct: mix.agentPct })}</span>
+              <Line points={full} tone="work" label={p.allCallsMin} />
+            </div>
+            <div>
+              <h2 className="fleet-label">{p.needsAttention}</h2>
+              <b className={`fleet-big ${needs > 0 ? 'alarm' : ''}`}><NumberFlow value={needs} /></b>
+              <span className="fleet-note">{needs === 0 ? p.allNothing : fill(p.allNeedsNote, { w: f.counts.waiting, u: toLook })}{f.longestWaitMs === undefined ? '' : ` · ${fill(p.allLongest, { t: dur(f.longestWaitMs) })}`}</span>
+              <Line points={needLine} tone="alarm" label={p.needsAttention} />
+            </div>
           </div>
           <section>
-            <h2 className="fleet-subhead mb-2">{p.allDoing}</h2>
-            <div className="fleet-bar" data-testid="fleet-bar">
-              {shares.map(x => <span key={x.state} className="fleet-seg" data-state={x.state} style={{ width: `${x.pct}%` }}><span className="truncate">{words[x.state]}</span> <b>{x.n}</b></span>)}
+            <header className="fleet-between"><h2 className="fleet-subhead">{p.allMix}</h2><span className="fleet-note">{p.allLast10}</span></header>
+            <div className="fleet-mix" data-testid="fleet-bar">
+              {mix.parts.length === 0 ? <span className="fleet-mix-empty">{p.allMixNone}</span> : [...mix.parts].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map(x => (
+                <span key={x.kind} className="fleet-mix-part" data-kind={x.kind} style={{ flexGrow: Math.max(x.pct, 4) }} title={`${kindText[x.kind]} ${Math.round(x.pct)}%`}>
+                  <b>{Math.round(x.pct)}%</b>
+                  <span className="fleet-mix-below">{kindText[x.kind]}</span>
+                </span>
+              ))}
             </div>
-            <p className="mt-2 text-xs text-ink-3">{fill(p.allRunningNote, { calls: f.running.length, agents })}</p>
+            {mix.calls ? <p className="mt-8 text-[13px] text-ink-2">{fill(p.allMixNote, { calls: mix.calls, sessions: mix.sessions, failed: mix.failed })}</p> : null}
           </section>
-          <Pager panels={panels} label={n => fill(p.allPager, { n })} />
+          <section>
+            <header className="fleet-between">
+              <h2 className="fleet-subhead">{p.allList}</h2>
+              <span className="fleet-note tabular-nums">{p.allSpent} <b className="text-heading"><RunningUsd value={f.usd} testId="fleet-spent" /></b>{rate === undefined ? '' : ` · ${fill(p.allRate, { usd: usdText(rate) })}`}</span>
+            </header>
+            <ul className="fleet-list">
+              {list.map(r => {
+                const look = lookOf(r)
+                return (
+                  <li key={r.id}>
+                    <button type="button" className="fleet-row" data-testid="fleet-row" aria-pressed={shown?.id === r.id} data-look={look} onClick={() => setPicked(r.id)} onDoubleClick={() => openSession(r.id)}>
+                      <i className="fleet-row-dot" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block truncate text-heading">{nameOf(r)}</span>
+                        <small className="block truncate text-ink-3">{r.model ? `${r.model} · ` : ''}<em>{look === 'wait' && r.waitMs !== undefined ? `${lookText[look]} ${dur(r.waitMs)}` : lookText[look]}</em>{r.agents ? ` · ${fill(p.allAgents, { n: r.agents })}` : ''}</small>
+                      </span>
+                      <RunningUsd value={r.usd} />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+          {shown ? (
+            <section key={shown.id} className="fleet-detail" data-look={lookOf(shown)} data-testid="fleet-detail" aria-live="polite">
+              <strong>{shown.need ?? (shown.doing || lookText[lookOf(shown)])}</strong>
+              <p>
+                {nameOf(shown)}
+                {shown.ctxPct === undefined ? '' : ` · ${p.context} ${Math.round(shown.ctxPct)}%`}
+                {shown.urgent > 1 ? ` · ${fill(p.allMore, { n: shown.urgent - 1 })}` : ''}
+              </p>
+              <button type="button" className="fleet-open" onClick={() => openSession(shown.id)}>{p.allOpen} →</button>
+            </section>
+          ) : null}
         </div>
       </div>
       <Ticker head={headline(f, p)} items={tickerOf(f.rows, events, now)} />

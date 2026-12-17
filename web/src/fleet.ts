@@ -146,16 +146,6 @@ export function fleetOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: Read
   }
 }
 
-// A part's share of the bar, with a floor so one session among many still shows its name.
-export function sharesOf(counts: Record<FleetState, number>, floorPct = 12): { state: FleetState; n: number; pct: number }[] {
-  const parts = FLEET_ORDER.filter(k => counts[k] > 0).map(k => ({ state: k, n: counts[k] }))
-  const total = parts.reduce((sum, x) => sum + x.n, 0)
-  if (total === 0) return []
-  const raw = parts.map(x => ({ ...x, pct: Math.max(floorPct, (x.n / total) * 100) }))
-  const sum = raw.reduce((a, x) => a + x.pct, 0)
-  return raw.map(x => ({ ...x, pct: (x.pct / sum) * 100 }))
-}
-
 // The sonar: you at the centre, each session a contact. The more it needs you, the closer it sits; its bearing follows its id, so it stays put as others come and go.
 export type Contact = { id: string; angle: number; r: number; need: number }
 
@@ -195,6 +185,67 @@ export function contactsOf(rows: readonly Pick<FleetRow, 'id' | 'state' | 'urgen
   return placed
 }
 
+// The calls of every session that still reports, newest last, from each one's trace.
+type CallAt = { session: string; at: number; tool: string; isFailed: boolean; isAgent: boolean }
+function callsOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: ReadonlySet<string>): CallAt[] {
+  return [...sessions].flatMap(([id, s]) => (s.v === 1 && !silent.has(id) && s.trace ? s.trace.map(c => ({ session: id, at: c.at, tool: c.tool, isFailed: Boolean(c.isFailed), isAgent: c.agentId !== undefined })) : []))
+}
+
+// What kind of work a call is, by its tool's name.
+export type WorkKind = 'shell' | 'edit' | 'read' | 'agent' | 'web' | 'mcp' | 'other'
+export const WORK_KINDS: readonly WorkKind[] = ['shell', 'edit', 'read', 'agent', 'web', 'mcp', 'other']
+export function kindOfTool(tool: string): WorkKind {
+  if (tool.startsWith('mcp__')) return 'mcp'
+  if (/^(Bash|BashOutput|KillShell|PowerShell|Monitor)$/.test(tool)) return 'shell'
+  if (/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(tool)) return 'edit'
+  if (/^(Read|Grep|Glob|LS|LSP|NotebookRead)$/.test(tool)) return 'read'
+  if (/^(Agent|Task|SendMessage|TaskCreate|TaskUpdate|TaskOutput|TaskStop)$/.test(tool)) return 'agent'
+  if (/^(WebFetch|WebSearch)$/.test(tool)) return 'web'
+  return 'other'
+}
+
+// Where the work of the last minutes went, by kind, largest first; with how many calls, failed ones, sessions and the subagents' share.
+export type WorkMix = { parts: { kind: WorkKind; n: number; pct: number }[]; calls: number; failed: number; sessions: number; agentPct: number }
+export function mixOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: ReadonlySet<string>, now: number, windowMs = 10 * 60_000): WorkMix {
+  const recent = callsOf(sessions, silent).filter(c => c.at > now - windowMs && c.at <= now)
+  const counts = new Map<WorkKind, number>()
+  for (const c of recent) counts.set(kindOfTool(c.tool), (counts.get(kindOfTool(c.tool)) ?? 0) + 1)
+  const calls = recent.length
+  const parts = [...counts].map(([kind, n]) => ({ kind, n, pct: calls ? (n / calls) * 100 : 0 })).sort((a, b) => b.n - a.n || WORK_KINDS.indexOf(a.kind) - WORK_KINDS.indexOf(b.kind))
+  return {
+    parts,
+    calls,
+    failed: recent.filter(c => c.isFailed).length,
+    sessions: new Set(recent.map(c => c.session)).size,
+    agentPct: calls ? Math.round((recent.filter(c => c.isAgent).length / calls) * 100) : 0,
+  }
+}
+
+// Calls a minute across the sessions for the last `minutes` whole minutes, oldest first, with the failed ones; the last bucket is the minute under way.
+// shortcut: a session's trace keeps its last 500 calls, so a very busy session's older minutes come up short; keep counts per minute in the snapshot if that shows.
+export function activityOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: ReadonlySet<string>, now: number, minutes = 30): { calls: number[]; failed: number[] } {
+  const calls = Array.from({ length: minutes }, () => 0)
+  const failed = Array.from({ length: minutes }, () => 0)
+  for (const c of callsOf(sessions, silent)) {
+    const back = Math.floor((now - c.at) / 60_000)
+    if (back < 0 || back >= minutes) continue
+    calls[minutes - 1 - back]! += 1
+    if (c.isFailed) failed[minutes - 1 - back]! += 1
+  }
+  return { calls, failed }
+}
+
+// How the last full minute compares with the half hour before it.
+export type Pace = 'busy' | 'normal' | 'quiet'
+export function paceWord(calls: readonly number[]): Pace | undefined {
+  const done = calls.slice(0, -1)
+  const last = done.at(-1)
+  const before = done.slice(0, -1)
+  const mean = before.length ? before.reduce((a, b) => a + b, 0) / before.length : 0
+  if (last === undefined || mean === 0) return undefined
+  return last > mean * 1.5 ? 'busy' : last < mean * 0.5 ? 'quiet' : 'normal'
+}
+
 // What the page saw over time, for the spend rate and the waiting line: each sample holds every session's cost then.
 export type Sample = { at: number; usd: Record<string, number>; waiting: number }
 export function pushSample(list: readonly Sample[], sample: Sample, cap: number): Sample[] {
@@ -211,13 +262,6 @@ export function rateOf(samples: readonly Sample[], windowMs = 60_000): number | 
   if (span < MIN_RATE_SPAN_MS) return undefined
   const grown = Object.entries(last.usd).reduce((sum, [id, usd]) => sum + Math.max(0, usd - (then.usd[id] ?? usd)), 0)
   return (grown / span) * 60_000
-}
-
-// The most sessions that waited at once, and when it was first that many.
-export function peakOf(samples: readonly Sample[]): { n: number; at: number } | undefined {
-  let peak: Sample | undefined
-  for (const s of samples) if (!peak || s.waiting > peak.waiting) peak = s
-  return peak ? { n: peak.waiting, at: peak.at } : undefined
 }
 
 // The ticker's lines after the headline: the newest open items across the sessions, with when they came.

@@ -1065,7 +1065,7 @@ test('the session card holds the gate verdict and numbers, and leaves out what i
 })
 
 test('the page of all sessions puts who waits first, then who works, and names the first wait on top', async () => {
-  const { fleetOf, sharesOf } = await import('../../web/src/fleet.ts')
+  const { fleetOf } = await import('../../web/src/fleet.ts')
   const at = fixture.now
   const with_ = (id, cwd, more) => [id, { ...fixture, session: { id, cwd }, ...more }]
   const idle = { active: [], agents: [], focus: [], main: { ...fixture.main, turnLive: false }, usage: { ...fixture.usage, usd: 1 } }
@@ -1095,16 +1095,10 @@ test('the page of all sessions puts who waits first, then who works, and names t
   assert.equal(fleetOf(new Map([with_('a', '/x', { focus: [] })]), new Set()).head.kind, 'working')
   assert.equal(fleetOf(new Map([with_('b', '/y', idle)]), new Set()).head.kind, 'idle')
 
-  // A lone session among many still gets room for its word, and the parts fill the bar.
-  const shares = sharesOf({ waiting: 1, active: 30, idle: 0, silent: 0 })
-  assert.deepEqual(shares.map(x => x.state), ['waiting', 'active'])
-  assert.ok(shares[0].pct > 10)
-  assert.equal(Math.round(shares.reduce((a, x) => a + x.pct, 0)), 100)
-  assert.deepEqual(sharesOf({ waiting: 0, active: 0, idle: 0, silent: 0 }), [])
 })
 
 test('the sonar of all sessions draws closer who needs you, keeps each bearing, and the tour visits who waits first', async () => {
-  const { fleetOf, contactsOf, needOf, projectOf, rateOf, peakOf, tickerOf } = await import('../../web/src/fleet.ts')
+  const { fleetOf, contactsOf, needOf, projectOf, rateOf, tickerOf } = await import('../../web/src/fleet.ts')
   // A worktree is its project's; a Windows path too.
   assert.equal(projectOf('/home/dev/app/.claude/worktrees/feat-x'), 'app')
   assert.equal(projectOf('D:\\work\\api\\'), 'api')
@@ -1129,7 +1123,6 @@ test('the sonar of all sessions draws closer who needs you, keeps each bearing, 
   const s = (at, usd, waiting = 0) => ({ at, usd, waiting })
   assert.equal(rateOf([s(0, { a: 1 }), s(10_000, { a: 1.5 })]), undefined)
   assert.equal(rateOf([s(0, { a: 1 }), s(30_000, { a: 1.5, b: 40 })]), 1)
-  assert.deepEqual(peakOf([s(0, {}, 1), s(5000, {}, 3), s(9000, {}, 3)]), { n: 3, at: 5000 })
 
   // The tour: who waits, then who needs a look; the silent are left out.
   const at = fixture.now
@@ -1156,4 +1149,33 @@ test('the sonar of all sessions draws closer who needs you, keeps each bearing, 
   assert.equal(ticker[1].text, 'npm test failed')
   assert.equal(ticker[1].who, 'look · a')
   assert.equal(new Set(ticker.map(t => t.key)).size, 2)
+})
+
+test('the right column of all sessions says where the work goes, calls a minute, and whether it is busy', async () => {
+  const { kindOfTool, mixOf, activityOf, paceWord } = await import('../../web/src/fleet.ts')
+  assert.deepEqual(['Bash', 'Edit', 'Grep', 'Agent', 'WebSearch', 'mcp__gh__x', 'TodoWrite'].map(kindOfTool), ['shell', 'edit', 'read', 'agent', 'web', 'mcp', 'other'])
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const with_ = (id, trace) => [id, { ...fixture, session: { id, cwd: `/x/${id}` }, trace }]
+  const sessions = new Map([
+    with_('a', [call('1', now - 30_000, 'Bash', { isFailed: true }), call('2', now - 90_000, 'Edit'), call('3', now - 11 * 60_000, 'Read')]),
+    with_('b', [call('4', now - 20_000, 'Bash', { agentId: 'x' }), call('5', now - 5000, 'Read')]),
+    with_('c', [call('6', now - 1000, 'Bash')]),
+  ])
+  // A silent session counts for nothing; the 11-minute-old call is out of the window.
+  const mix = mixOf(sessions, new Set(['c']), now)
+  assert.equal(mix.calls, 4)
+  assert.deepEqual(mix.parts.map(x => [x.kind, x.n]), [['shell', 2], ['edit', 1], ['read', 1]])
+  assert.equal(mix.failed, 1)
+  assert.equal(mix.sessions, 2)
+  assert.equal(mix.agentPct, 25)
+
+  const act = activityOf(sessions, new Set(), now, 3)
+  assert.deepEqual(act.calls, [0, 1, 4])
+  assert.deepEqual(act.failed, [0, 0, 1])
+  // The minute under way is left out; the last full one against the ones before it.
+  assert.equal(paceWord([2, 2, 2, 9, 0]), 'busy')
+  assert.equal(paceWord([4, 4, 4, 1, 50]), 'quiet')
+  assert.equal(paceWord([4, 4, 4, 4, 0]), 'normal')
+  assert.equal(paceWord([0, 0, 3, 0]), undefined)
 })

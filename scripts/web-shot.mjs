@@ -302,7 +302,7 @@ if (await page.locator('#section-overview').count()) problems.push('all sessions
 if (!(await page.locator('[data-testid=fleet-headline]').textContent())?.trim()) problems.push('all sessions: no headline')
 if (await page.locator('[data-testid=fleet-bar] > *').count() < 1) problems.push('all sessions: the bar is empty')
 if (await page.locator('[data-testid=fleet-map] canvas').count() !== 1) problems.push('all sessions: no sonar')
-if (await page.locator('[data-testid=fleet-pager] [role=tab]').count() < 2) problems.push('all sessions: the panels do not take turns')
+if (await page.locator('[data-testid=fleet-row]').count() < 1 || await page.locator('[data-testid=fleet-detail]').count() !== 1) problems.push('all sessions: no session list or detail')
 if (await page.locator('[data-testid=gate-chip]').count()) problems.push('all sessions: the top bar still shows one session\'s gate')
 if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) problems.push('all sessions: the page scrolls sideways')
 await page.waitForTimeout(300)
