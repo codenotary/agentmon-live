@@ -1063,3 +1063,158 @@ test('the session card holds the gate verdict and numbers, and leaves out what i
   assert.equal(bare.headline, undefined)
   assert.deepEqual(bare.rows.map(r => r.label), [PAGE_EN.turns, PAGE_EN.files])
 })
+
+test('the page of all sessions puts who waits first, then who works, and names the first wait on top', async () => {
+  const { fleetOf } = await import('../../web/src/fleet.ts')
+  const at = fixture.now
+  const with_ = (id, cwd, more) => [id, { ...fixture, session: { id, cwd }, ...more }]
+  const idle = { active: [], agents: [], focus: [], main: { ...fixture.main, turnLive: false }, usage: { ...fixture.usage, usd: 1 } }
+  const asking = { ...idle, active: [{ id: 'c1', who: 'main session', tool: 'Bash', what: 'npm publish', startedAt: at - 90_000, isAsking: true }], usage: { ...fixture.usage, usd: 3 } }
+  const sessions = new Map([
+    with_('a', '/home/dev/working', {}),
+    with_('b', '/home/dev/resting', idle),
+    with_('c', '/home/dev/asking', asking),
+    with_('d', '/home/dev/gone', idle),
+    ['e', { v: 0, session: { id: 'e', cwd: '/home/dev/old' } }],
+  ])
+  const f = fleetOf(sessions, new Set(['d']))
+  assert.deepEqual(f.rows.map(r => [r.id, r.state]), [['c', 'waiting'], ['a', 'active'], ['b', 'idle'], ['e', 'idle'], ['d', 'silent']])
+  assert.deepEqual(f.counts, { waiting: 1, active: 1, idle: 2, silent: 1 })
+  assert.equal(f.rows[0].doing, 'Bash npm publish')
+  assert.equal(f.longestWaitMs, 90_000)
+  assert.equal(f.usd, 8.42 + 1 + 3 + 1)
+  assert.equal(f.quotaPct, 12)
+  assert.equal(f.head.kind, 'waits')
+  assert.equal(f.head.row.id, 'c')
+  assert.equal(f.rows.find(r => r.id === 'e').isOld, true)
+  // The fixture's first focus item is urgent: it shows on the session's row.
+  assert.equal(f.rows.find(r => r.id === 'a').urgent, 1)
+
+  // With nobody waiting, an urgent item is the headline; with none either, the working count.
+  assert.equal(fleetOf(new Map([with_('a', '/x', {})]), new Set()).head.kind, 'look')
+  assert.equal(fleetOf(new Map([with_('a', '/x', { focus: [] })]), new Set()).head.kind, 'working')
+  assert.equal(fleetOf(new Map([with_('b', '/y', idle)]), new Set()).head.kind, 'idle')
+
+})
+
+test('the map of all sessions draws nearer who needs you, keeps each bearing, and points to who waits first', async () => {
+  const { fleetOf, contactsOf, needOf, projectOf, rateOf, tickerOf } = await import('../../web/src/fleet.ts')
+  // A worktree is its project's; a Windows path too.
+  assert.equal(projectOf('/home/dev/app/.claude/worktrees/feat-x'), 'app')
+  assert.equal(projectOf('D:\\work\\api\\'), 'api')
+  assert.equal(projectOf(undefined), '?')
+
+  // Waiting comes closest, and closer the longer it waits; then an urgent item, work, idle; silent stays on the rim.
+  const row = (id, state, more = {}) => ({ id, state, urgent: 0, ...more })
+  const needs = [row('w', 'waiting', { waitMs: 300_000 }), row('v', 'waiting', { waitMs: 0 }), row('u', 'active', { urgent: 1 }), row('a', 'active'), row('i', 'idle'), row('s', 'silent')].map(needOf)
+  assert.deepEqual([...needs].sort((x, y) => y - x), needs)
+  const placed = contactsOf([row('w', 'waiting', { waitMs: 300_000 }), row('a', 'active'), row('i', 'idle'), row('s', 'silent')])
+  const r = id => placed.find(c => c.id === id).r
+  assert.ok(r('w') < r('a') && r('a') < r('i') && r('i') < r('s') && r('s') <= 0.97)
+  // A bearing follows the id: another session that joins on another ring moves no one.
+  const before = contactsOf([row('x1', 'active'), row('x2', 'idle')])
+  const after = contactsOf([row('x1', 'active'), row('x2', 'idle'), row('x3', 'waiting')])
+  for (const c of before) assert.equal(after.find(x => x.id === c.id).angle, c.angle)
+  // Two on one ring keep apart.
+  const crowd = contactsOf(Array.from({ length: 6 }, (_, i) => row(`c${i}`, 'active')))
+  for (const c of crowd) for (const d of crowd) if (c !== d) assert.ok(Math.abs(Math.atan2(Math.sin(c.angle - d.angle), Math.cos(c.angle - d.angle))) > 0.2, `${c.id} ${d.id}`)
+
+  // The spend rate counts each session's own growth: one that joins brings no spend.
+  const s = (at, usd, waiting = 0) => ({ at, usd, waiting })
+  assert.equal(rateOf([s(0, { a: 1 }), s(10_000, { a: 1.5 })]), undefined)
+  assert.equal(rateOf([s(0, { a: 1 }), s(30_000, { a: 1.5, b: 40 })]), 1)
+
+  // The tour: who waits, then who needs a look; the silent are left out.
+  const at = fixture.now
+  const idle = { active: [], agents: [], focus: [], main: { ...fixture.main, turnLive: false } }
+  const asking = { ...idle, active: [{ id: 'c1', who: 'main session', tool: 'Bash', what: 'npm publish', startedAt: at - 1000, isAsking: true }] }
+  const sessions = new Map([
+    ['a', { ...fixture, session: { id: 'a', cwd: '/x/look' } }],
+    ['b', { ...fixture, ...asking, session: { id: 'b', cwd: '/x/asks' } }],
+    ['c', { ...fixture, session: { id: 'c', cwd: '/x/gone' } }],
+  ])
+  const f = fleetOf(sessions, new Set(['c']))
+  assert.deepEqual(f.stops.map(x => [x.row.id, x.kind]), [['b', 'waits'], ['a', 'look']])
+  assert.equal(f.rows.find(r => r.id === 'b').project, 'asks')
+
+  // The ticker: the newest open items, with the session's name; cleared and old ones stay out.
+  const events = new Map([['a', [
+    { key: 'check:1', tag: 'Tests', text: 'npm test failed', isUrgent: true, at: at - 1000 },
+    { key: 'ask:2', tag: 'Ask', text: 'approve', isUrgent: true, at: at - 500 },
+    { key: 'slow:3', tag: 'Slow', text: 'old', at: at - 3_600_000 },
+    { key: 'big:4', tag: 'Big', text: 'gone', at: at - 100, clearedAt: at },
+  ]]])
+  const ticker = tickerOf(f.rows, events, at)
+  assert.deepEqual(ticker.map(t => t.tone), ['warn', 'bad'])
+  assert.equal(ticker[1].text, 'npm test failed')
+  assert.equal(ticker[1].who, 'look · a')
+  assert.equal(new Set(ticker.map(t => t.key)).size, 2)
+})
+
+test('the right column of all sessions says where the work goes, calls a minute, and whether it is busy', async () => {
+  const { kindOfTool, mixOf, activityOf, paceWord } = await import('../../web/src/fleet.ts')
+  assert.deepEqual(['Bash', 'Edit', 'Grep', 'Agent', 'WebSearch', 'mcp__gh__x', 'TodoWrite'].map(kindOfTool), ['shell', 'edit', 'read', 'agent', 'web', 'mcp', 'other'])
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const with_ = (id, trace) => [id, { ...fixture, session: { id, cwd: `/x/${id}` }, trace }]
+  const sessions = new Map([
+    with_('a', [call('1', now - 30_000, 'Bash', { isFailed: true }), call('2', now - 90_000, 'Edit'), call('3', now - 11 * 60_000, 'Read')]),
+    with_('b', [call('4', now - 20_000, 'Bash', { agentId: 'x' }), call('5', now - 5000, 'Read')]),
+    with_('c', [call('6', now - 1000, 'Bash')]),
+  ])
+  // A silent session counts for nothing; the 11-minute-old call is out of the window.
+  const mix = mixOf(sessions, new Set(['c']), now)
+  assert.equal(mix.calls, 4)
+  assert.deepEqual(mix.parts.map(x => [x.kind, x.n]), [['shell', 2], ['edit', 1], ['read', 1]])
+  assert.equal(mix.failed, 1)
+  assert.equal(mix.sessions, 2)
+  assert.equal(mix.agentPct, 25)
+
+  const act = activityOf(sessions, new Set(), now, 3)
+  assert.deepEqual(act.calls, [0, 1, 4])
+  assert.deepEqual(act.failed, [0, 0, 1])
+  // The minute under way is left out; the last full one against the ones before it.
+  assert.equal(paceWord([2, 2, 2, 9, 0]), 'busy')
+  assert.equal(paceWord([4, 4, 4, 1, 50]), 'quiet')
+  assert.equal(paceWord([4, 4, 4, 4, 0]), 'normal')
+  assert.equal(paceWord([0, 0, 3, 0]), undefined)
+})
+
+test('the flow map draws a route from each session to each kind of tool it used lately', async () => {
+  const { routesOf } = await import('../../web/src/fleet.ts')
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const sessions = new Map([
+    ['b', { ...fixture, session: { id: 'b', cwd: '/x/b' }, trace: [call('1', now - 5000, 'Bash'), call('2', now - 2000, 'Bash', { isFailed: true }), call('3', now - 20 * 60_000, 'Edit')] }],
+    ['a', { ...fixture, session: { id: 'a', cwd: '/x/a' }, trace: [call('4', now - 1000, 'Grep'), call('5', now - 3000, 'Edit')] }],
+    ['c', { ...fixture, session: { id: 'c', cwd: '/x/c' }, trace: [call('6', now - 1000, 'Bash')] }],
+  ])
+  const routes = routesOf(sessions, new Set(['c']), now)
+  assert.deepEqual(routes.map(r => [r.session, r.kind, r.n, r.failed]), [['a', 'edit', 1, 0], ['a', 'read', 1, 0], ['b', 'shell', 2, 1]])
+  assert.equal(routes[2].lastAt, now - 2000)
+})
+
+test('the sound of all sessions: a note per new call by kind, cues when a session waits, needs a look or finishes, a quiet start', async () => {
+  const { cuesOf, newHeard, humOf, NOTE, MAX_NOTES } = await import('../../web/src/sound.ts')
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const snap = (id, trace) => [id, { ...fixture, session: { id, cwd: `/x/${id}` }, trace }]
+  const heard = newHeard()
+  // The first snapshot of a session plays nothing, so opening the page is quiet.
+  assert.deepEqual(cuesOf(heard, new Map([snap('a', [call('1', now - 3000, 'Bash')])]), new Set(), new Map([['a', 'work']])), [])
+  const next = new Map([snap('a', [call('1', now - 3000, 'Bash'), call('3', now - 1000, 'Grep'), call('2', now - 2000, 'Edit', { isFailed: true, agentId: 'x' })])])
+  const cues = cuesOf(heard, next, new Set(), new Map([['a', 'wait']]))
+  assert.deepEqual(cues.map(c => c.type === 'call' ? [c.kind, c.isFailed, c.isAgent] : c.type), [['edit', true, true], ['read', false, false], 'wait'])
+  // Nothing new, nothing played; finishing work plays its chord; an urgent item its tone.
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'wait']])), [])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'work']])), [])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'idle']])).map(c => c.type), ['done'])
+  assert.deepEqual(cuesOf(heard, next, new Set(), new Map([['a', 'look']])).map(c => c.type), ['look'])
+  // A burst keeps only the newest notes.
+  const many = Array.from({ length: 40 }, (_, i) => call(`m${i}`, now - 40_000 + i * 1000, 'Read'))
+  assert.equal(cuesOf(heard, new Map([snap('a', [...next.get('a').trace, ...many])]), new Set(), new Map([['a', 'look']])).length, MAX_NOTES)
+  // Each kind its own note; the hum is silent with no calls and grows with them.
+  assert.equal(new Set(Object.values(NOTE)).size, Object.keys(NOTE).length)
+  assert.equal(humOf(0).gain, 0)
+  assert.ok(humOf(60).gain > humOf(10).gain && humOf(60).cutoff > humOf(10).cutoff)
+})

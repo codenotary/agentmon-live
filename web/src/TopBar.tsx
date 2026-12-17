@@ -1,6 +1,6 @@
 import * as Select from '@radix-ui/react-select'
 import { Fragment, useMemo } from 'react'
-import { Activity, BookOpen, Check, ChevronDown, Command, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
+import { Activity, BookOpen, Check, ChevronDown, Command, LayoutGrid, Monitor, Moon, PanelRightClose, PanelRightOpen, Star, Sun, X } from 'lucide-react'
 
 import type { WebSnapshot } from '../../types/index'
 import { attentionTone, dur, sessionNames, stateOf, time } from './format.ts'
@@ -8,12 +8,13 @@ import { toneVar } from './ui/Pill.tsx'
 import { fill } from './kpi.ts'
 import { labelsOf, type Page } from './labels.ts'
 import { shapeView } from './view.ts'
-import { chooseView, dismissQuiet, hasNoSignal, isReviewDemo, pick, quietSessions, requestPane, set, setMode, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
+import { chooseView, dismissQuiet, getState, hasNoSignal, isReviewDemo, openSession, pick, quietSessions, requestPane, set, setMode, setTheme, useClock, useStore, type State, type Theme } from './store.ts'
 
 const NEXT: Record<Theme, Theme> = { auto: 'dark', dark: 'light', light: 'auto' }
 
 const START_ITEM = 'agentmon-start'
 const CLEAR_ITEM = 'agentmon-clear'
+const ALL_ITEM = 'agentmon-all'
 const START_URL = 'https://codenotary.com/agentmon-start'
 const STARS = 'https://github.com/codenotary/agentmon-live'
 
@@ -21,6 +22,9 @@ const STARS = 'https://github.com/codenotary/agentmon-live'
 function choose(id: string) {
   if (id === START_ITEM) window.open(START_URL, '_blank', 'noopener')
   else if (id === CLEAR_ITEM) dismissQuiet()
+  else if (id === ALL_ITEM) setMode('all')
+  // From the page of all sessions a pick opens that session; the Review page keeps its own place.
+  else if (getState().mode === 'all') openSession(id)
   else pick(id)
 }
 
@@ -57,16 +61,23 @@ function SessionPicker({ s, p, sessions }: { s: WebSnapshot; p: Page; sessions: 
   const st = useStore()
   const names = sessionNames(sessions)
   const quiet = quietSessions(st).length
+  // On the page of all sessions the switch names that page, so each session in its list is a change and opens it.
+  const isAll = st.mode === 'all'
+  const allText = `${p.allSessions} (${sessions.size})`
   return (
-    <Select.Root value={s.session.id} onValueChange={choose}>
-      <Select.Trigger className="select-trigger" id="picker" aria-label={`${whereOf(s)}, ${s.v === 1 ? stateWord(s, p, st) : ''}`} title={whereOf(s)}>
-        <StateDot s={s} p={p} />
-        <span className="min-w-0 flex-1 truncate text-left"><Select.Value>{whereOf(s)}</Select.Value></span>
+    <Select.Root value={isAll ? ALL_ITEM : s.session.id} onValueChange={choose}>
+      <Select.Trigger className="select-trigger" id="picker" aria-label={isAll ? allText : `${whereOf(s)}, ${s.v === 1 ? stateWord(s, p, st) : ''}`} title={isAll ? allText : whereOf(s)}>
+        {isAll ? null : <StateDot s={s} p={p} />}
+        <span className="min-w-0 flex-1 truncate text-left"><Select.Value>{isAll ? allText : whereOf(s)}</Select.Value></span>
         <Select.Icon><ChevronDown size={14} className="flex-none text-ink-3" aria-hidden /></Select.Icon>
       </Select.Trigger>
       <Select.Portal>
         <Select.Content className="select-menu" position="popper" sideOffset={4}>
           <Select.Viewport>
+            <Select.Item value={ALL_ITEM} className="select-item select-head" data-testid="all-item">
+              <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
+              <Select.ItemText>{allText}</Select.ItemText>
+            </Select.Item>
             {[...sessions].map(([id, x]) => (
               <Select.Item key={id} value={id} className="select-item" title={whereOf(x)}>
                 <Select.ItemIndicator className="select-check"><Check size={14} aria-hidden /></Select.ItemIndicator>
@@ -127,8 +138,9 @@ function ViewPicker({ p }: { p: Page }) {
 
 export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
   const st = useStore()
-  // Only a current snapshot is sure to hold these.
-  const live = s?.v === 1 ? s : undefined
+  // Only a current snapshot is sure to hold these. The page of all sessions shows no one session's model or gate.
+  const isAll = st.mode === 'all'
+  const live = s?.v === 1 && !isAll ? s : undefined
   const now = live ? stateOf(live) : 'idle'
   const isSilent = live !== undefined && st.silent.has(live.session.id)
   const isLive = now === 'active' && !isSilent
@@ -141,21 +153,25 @@ export function TopBar({ s, p }: { s: WebSnapshot | undefined; p: Page }) {
       <div className="flex flex-wrap items-center gap-x-4 lg:flex-nowrap gap-y-1.5 px-4 py-2.5 sm:px-6">
         <span className="font-display text-[15px] font-extrabold whitespace-nowrap">AgentMon Live</span>
         {live?.build ? <span className="font-mono text-[11px] whitespace-nowrap text-ink-3" data-testid="build">{live.build}</span> : null}
-        <span className={`inline-flex min-w-[88px] items-center gap-1.5 text-[11px] font-bold tracking-[.09em] uppercase ${state.cls}`} role="status">
-          <i className={`size-2 rounded-full ${isLive && !st.isDown ? 'rec' : ''}`} style={{ background: state.dot }} aria-hidden />
-          {state.text}
-        </span>
-        {s && hasNoSignal(st, s.session.id) ? <LastUpdate s={s} p={p} className="hidden font-mono text-[11px] whitespace-nowrap text-ink-2 lg:inline" /> : null}
+        {/* One session's state; the page of all sessions shows each in its list, and only a lost connection here. */}
+        {isAll && !st.isDown ? null : (
+          <span className={`inline-flex min-w-[88px] items-center gap-1.5 text-[11px] font-bold tracking-[.09em] uppercase ${state.cls}`} role="status">
+            <i className={`size-2 rounded-full ${isLive && !st.isDown ? 'rec' : ''}`} style={{ background: state.dot }} aria-hidden />
+            {state.text}
+          </span>
+        )}
+        {s && !isAll && hasNoSignal(st, s.session.id) ?<LastUpdate s={s} p={p} className="hidden font-mono text-[11px] whitespace-nowrap text-ink-2 lg:inline" /> : null}
         {live ? <span className="text-[13px] font-bold text-signal">{live.main.model}{live.main.effort ? ` (${live.main.effort})` : ''}</span> : null}
         {s && st.sessions.size > 1 ? <SessionPicker s={s} p={p} sessions={st.sessions} /> : s ? <span className="min-w-0 font-mono text-xs text-ink-2 [overflow-wrap:anywhere] lg:truncate">{whereOf(s)}</span> : null}
         {gate ? <span className={`font-mono text-[11px] whitespace-nowrap ${gate.ok ? 'text-good' : 'text-warn'}`} title={gate.text || undefined} data-testid="gate-chip">{gate.ok ? p.gatePassed : gate.isSent ? p.gateSent : p.gateOpen}</span> : null}
         {gate?.score !== undefined ? <span className="font-mono text-[11px] whitespace-nowrap" style={{ color: toneVar(attentionTone(gate.score)) }} title={gate.why?.join('\n') || undefined} data-testid="attention-chip">{p.attention} {gate.score}%</span> : null}
         <div className="ml-auto flex min-w-0 items-center gap-2">
           {st.views.views.length && st.mode === 'live' ? <ViewPicker p={p} /> : null}
-          {isReviewDemo ? null : st.mode === 'live' ? (
-            <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
+          {isReviewDemo || isAll || !s ? null : <button type="button" className="icon-btn whitespace-nowrap" title={p.allHint} data-testid="all-toggle" onClick={() => setMode('all')}><LayoutGrid size={13} aria-hidden /><span className="max-sm:hidden">{p.allSessions}</span></button>}
+          {isReviewDemo ? null : st.mode === 'review' ? (
+            <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('all')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>
           ) : (
-            <button type="button" className="icon-btn whitespace-nowrap" data-testid="review-toggle" onClick={() => setMode('live')}><Activity size={13} aria-hidden /><span className="max-sm:hidden">{p.reviewBack}</span></button>
+            <button type="button" className="icon-btn whitespace-nowrap" title={p.reviewHint} data-testid="review-toggle" onClick={() => setMode('review')}><BookOpen size={13} aria-hidden /><span className="max-sm:hidden">{p.review}</span></button>
           )}
           {live?.isPaneOpen === undefined ? null : (
             <button type="button" className="icon-btn" aria-pressed={live.isPaneOpen} aria-label={live.isPaneOpen ? p.paneHide : p.paneShow} title={live.isPaneOpen ? p.paneHide : p.paneShow} data-testid="pane-toggle" onClick={() => requestPane(live.session.id, !live.isPaneOpen)}>
