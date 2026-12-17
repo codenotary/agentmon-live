@@ -171,6 +171,20 @@ With no desktop session there, the server still listens on the remote machine, s
 ssh -L 47311:127.0.0.1:47311 <user>@<host>
 ```
 
+### All sessions
+
+**All sessions** in the web view's top bar, its entry in the session list, or the command palette puts every listed session on one page; the address (`#sessions`) keeps it over a reload. Double-click a session on the map or in the list, or pick one in the session list, to open that session's own page.
+
+- **The map:** the kinds of tool sit on a ring at the edge (shell, edits, reading, subagents, web, MCP, other), lit when some session used them in the last 10 minutes. Each session is a ring inside, in its state's colour: teal while it works, amber while it waits for you, coral with an urgent item, grey when idle, faded with `no signal`. A ring pulses while its session works or needs you, and its subagents show as violet points around it. Each ring names its project folder (a worktree counts as its project; the branch is added when two share a project) and its state, with how long it has waited. A session sits nearer the middle the more it needs you; its bearing follows its id, so it stays put as others come and go.
+- **The routes** run from each session to each kind of tool it used in the last 10 minutes, coloured as in the bar on the right, coral when a call along it failed. While its last call is under 3 minutes old, points run along it, more for more calls, faster while the session works.
+- Click a ring to show that session below the list on the right; double-click it, or press Enter on it, to open the session.
+- **Calls a minute:** across the sessions in the last full minute, with a chip that says `busy` (half again over the half hour before), `quiet` (under half of it) or `normal`, the failed calls of the last 10 minutes, the subagents' share, and a line of the last 30 full minutes read from the sessions' call history (a session keeps its last 500 calls).
+- **Needs attention:** sessions that wait for you plus those with an urgent item, with the longest wait so far (a call waiting for approval, timed from when it started) and a line of it since the page opened.
+- **Where the work goes:** the calls of the last 10 minutes split by kind: shell, edits, reading (Read, Grep, Glob), subagents, web, MCP and other, each named below its part, with a sentence on how many calls, sessions and failures that was.
+- **Sessions:** each with a dot in its state's colour (working, waiting, needs a look, idle, `no signal`), its model, state and subagents, and what it has spent, running up to each new figure like a meter, never past it. Above the list, what they have spent together and dollars a minute once the page has seen 20 seconds; both start afresh with each page load. A session that reports credits instead of cost adds nothing to the sum. Click a session to see below the list what it does or what needs you, with a link that opens it; double-click opens it straight away.
+- **The line at the bottom** names the first session that waits for you, else the first with an urgent item, else how many sessions work; then, in turn, the newest open items across the sessions from the last half hour, with their time.
+- With reduced motion set, the map holds still: the points stay put and the rings stop pulsing. The top bar leaves out one session's model and done gate here. With the server gone, every session reads `no signal`.
+
 ### Project review
 
 **Review** in the web view's top bar, or `/agentmon review`, swaps the live sessions for a review of a project's history; **Live sessions** goes back, and the address (`#review`) keeps the page over a reload. It works with no session running.

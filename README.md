@@ -189,7 +189,7 @@ Speaks English, German, French, Spanish, Chinese and Japanese, and follows your 
 
 Press `o`, or run `/agentmon open`. It needs `node` on your `PATH`, which Claude Code does not include; everything else works without it. It is local only, and the one thing it can change is showing or hiding the pane.
 
-One page, with a rail that moves between its sections: [Overview](#overview) · [Tool calls](#tool-calls) · [Verification](#verification) · [Subagents](#subagents) · [Files](#files) · [Session log](#session-log). Each section folds, each widget has an `i` that explains it, and every running session is one click away in the top bar. Open [Kiro Crew](#kiro-crew) chats show there too. The pictures show a made-up session.
+One page, with a rail that moves between its sections: [Overview](#overview) · [Tool calls](#tool-calls) · [Verification](#verification) · [Subagents](#subagents) · [Files](#files) · [Session log](#session-log). Each section folds, each widget has an `i` that explains it, and every running session is one click away in the top bar, or all of them on one page with [All sessions](#all-sessions). Open [Kiro Crew](#kiro-crew) chats show there too. The pictures show a made-up session.
 
 ### Overview
 
@@ -234,6 +234,10 @@ Edited files, paths inside the project, grouped by whether they still need a tes
 One searchable stream of your prompts, Claude's answers, tool calls and subagents. A subagent is one row that unfolds to its calls, equal calls merge, and a failed call keeps its own red row. Filter with the buttons, or click a red bar to go to that failure.
 
 ![Session log with filter buttons, activity bars and rows](docs/web/log.png)
+
+### All sessions
+
+**All sessions** in the top bar puts every running session on one live page, for a second screen. On the left a map: the kinds of tool at the edge, each session a ring in its state's colour, and glowing points running from each session to the tools it uses, coral where calls fail. On the right: calls a minute with a busy, normal or quiet chip and its line, how many sessions need you with theirs, a bar of where the work went in the last 10 minutes (shell, edits, reading, subagents, web, MCP), and the sessions with a live dot, their state and their cost running like a meter. Pick one for what it does now. A line along the bottom names who needs you, then the newest events. Double-click a session to open its own page. The address (`#sessions`) keeps the page over a reload; with reduced motion set, the map holds still.
 
 ### Your own views
 
