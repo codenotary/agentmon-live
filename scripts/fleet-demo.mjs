@@ -1,7 +1,8 @@
 // Shows the All sessions page moving: serves the fixture, adds sessions in several states, feeds them tool calls, and screenshots it with motion on.
 // `npm i --no-save playwright && npx playwright install chromium && node scripts/fleet-demo.mjs <out dir> [seconds]`. With seconds, it keeps feeding that long and screenshots every few.
+// `node scripts/fleet-demo.mjs docs/web/fleet.gif [seconds]` records the README's moving picture instead, after `npm i --no-save gifenc pngjs` as well.
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,8 @@ import { chromium } from 'playwright'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PORT = '27391'
 const out = process.argv[2] ?? '.'
-const seconds = Number(process.argv[3] ?? 24)
+const isGif = out.endsWith('.gif')
+const seconds = Number(process.argv[3] ?? (isGif ? 12 : 24))
 const env = { ...process.env, HOME: mkdtempSync(join(tmpdir(), 'agentmon-demo-')) }
 const fixturePath = join(ROOT, 'tests/fixtures/snapshot.json')
 const server = spawn(process.execPath, [join(ROOT, 'server/web.mjs'), 'serve', PORT, '--fixture', fixturePath], { stdio: 'inherit', env })
@@ -97,6 +99,44 @@ function snapshotOf(id) {
   }
 }
 
+// Feeds the sessions in the background and screenshots as fast as the browser allows, each frame shown as long as it took.
+async function recordGif() {
+  const { default: gifenc } = await import('gifenc')
+  const { PNG } = await import('pngjs')
+  const timer = setInterval(() => { feed(); for (const id of Object.keys(sessions)) post(id).catch(() => {}) }, 1000)
+  await page.waitForTimeout(4000) // the map settles and the points start running
+  const frames = []
+  const started = now()
+  while (now() - started < seconds * 1000) frames.push({ shot: await page.screenshot(), at: now() })
+  for (const f of frames) f.png = PNG.sync.read(f.shot)
+  clearInterval(timer)
+  const { width: W, height: H } = page.viewportSize()
+  const { applyPalette, GIFEncoder, quantize } = gifenc
+  // One palette for every frame, so colours hold still, plus one transparent entry: a pixel the frame before already shows is left
+  // transparent, which keeps the file small, since only the map's points and the numbers move.
+  const palette = quantize(new Uint8Array(frames.filter((_, i) => i % 6 === 0).flatMap(f => [...f.png.data])), 127)
+  const clear = palette.length
+  palette.push([0, 0, 0])
+  const gif = GIFEncoder()
+  let shown
+  frames.forEach((f, i) => {
+    const index = applyPalette(f.png.data, palette.slice(0, clear))
+    const delay = (frames[i + 1]?.at ?? f.at + 100) - f.at
+    if (!shown) {
+      shown = index
+      return gif.writeFrame(index, W, H, { palette, delay, repeat: 0 })
+    }
+    const diff = index.map((v, k) => (v === shown[k] ? clear : ((shown[k] = v), v)))
+    gif.writeFrame(diff, W, H, { delay, transparent: true, transparentIndex: clear, dispose: 1 })
+  })
+  gif.finish()
+  writeFileSync(out, gif.bytes())
+  await browser.close()
+  server.kill()
+  console.log(`${out}: ${frames.length} frames, ${Math.round(gif.bytes().length / 1024)} KB`)
+  process.exit(0)
+}
+
 async function post(id) {
   await fetch(`${base}/state/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(snapshotOf(id)) })
 }
@@ -114,10 +154,11 @@ function feed() {
 
 for (const id of Object.keys(sessions)) await post(id)
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' })
+const page = await browser.newPage({ viewport: isGif ? { width: 1200, height: 860 } : { width: 1440, height: 900 }, colorScheme: 'dark' })
 page.on('pageerror', e => console.error('page error:', e.message))
 await page.goto(`${base}/#sessions`)
 await page.waitForSelector('[data-testid=fleet-map]')
+if (isGif) await recordGif()
 const started = now()
 let shot = 0
 while (now() - started < seconds * 1000) {

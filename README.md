@@ -4,9 +4,9 @@
 
 <h1 align="center">AgentMon Live</h1>
 
-<p align="center"><b>What did you build with AI this year?</b></p>
+<p align="center"><b>Every agent session you run, live on one page.</b></p>
 
-<p align="center">Turn your Git history into a project story with <b>2026 Wrapped</b>. Explore the commits and pull requests behind each chapter.</p>
+<p align="center">See what Claude Code, Codex and Kiro Crew are doing right now, which session waits for you, and where the work goes. Turn on sound and hear it.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcodenotary%2Fagentmon-live%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version" alt="Version">
@@ -16,11 +16,12 @@
 
 <p align="center"><a href="https://codenotary.github.io/agentmon-live/review/">Explore the live demo without installing anything</a> · <a href="https://github.com/codenotary/agentmon-live">Star AgentMon Live on GitHub</a></p>
 
-[![The Review page: a project's story from its Git history, one chapter's evidence down to the commit and release, and the year's Wrapped](docs/web/review.gif)](https://codenotary.github.io/agentmon-live/review/)
+[![All sessions: a map of six sessions with points running to the tools they use, calls a minute, who needs you, where the work goes and each session's cost](docs/web/fleet.gif)](#all-sessions)
 
-- **Review** lets you explore a month or the whole year. Choose **Share image** to save a summary without costs.
+- **All sessions** is the first thing the web view shows: every running session on a live map, the ones waiting for you in amber, failing calls in coral, each session's cost running like a meter, and sound if you want it.
 - **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
-- **Live view** shows Claude Code, Codex and Kiro Crew sessions in one browser tab.
+- **Replay** plays back a turn as a short scene: the files Claude opened, the commands it ran, the subagents it started and the test result.
+- **Review** turns your Git history into a project story, a month or the whole year as **2026 Wrapped**. Choose **Share image** to save a summary without costs.
 
 <p align="center"><a href="#install">Install</a> · <a href="#kiro-crew">Kiro Crew</a> · <a href="#codex">Codex</a> · <a href="#why-you-want-it">Why you want it</a> · <a href="#the-pane">The pane</a> · <a href="#the-web-view">The web view</a> · <a href="#cost-and-privacy">Cost and privacy</a> · <a href="#make-it-yours">Make it yours</a> · <a href="#how-it-compares">How it compares</a> · <a href="#more">More</a></p>
 
@@ -246,6 +247,8 @@ One searchable stream of your prompts, Claude's answers, tool calls and subagent
 Ask Claude for a view of your own: "make a cost view, hide the log, orange accent". Claude writes it as a small JSON file, and the page switches to it. A view orders and hides sections, adds stats and lists read from the session, and sets the colours, all from a fixed catalog of parts the page trusts. The menu in the top bar goes back to the default page. The [guide](docs/guide.md#custom-web-views) has the format.
 
 ### Project review
+
+[![The Review page: a project's story from its Git history, one chapter's evidence down to the commit and release, and the year's Wrapped](docs/web/review.gif)](https://codenotary.github.io/agentmon-live/review/)
 
 **Review** in the top bar (or `/agentmon review`) shows what a project built, month by month, from its git history: merged PRs and other commits, each linked to its PR or commit and to the first release that has it, with version bumps folded away. **Behind the work** counts the period: PRs opened, merged and closed and their review decisions (from GitHub, through your `gh` login), commits and lines changed, releases, and the done gate's passes and send-backs from the sessions AgentMon recorded. **Across all projects** adds them up for every project at once. **Timeline** shows what each PR cost, on the day it merged, with the releases and commits around it. **Share image** saves the period as a picture to post, without the cost; pick **2026 Wrapped** for the whole year. It opens with no live session, for the projects your sessions work in. Ask Claude to "write the project review" and it turns that history into a few chapters, each citing the changes behind it; the page drops any claim it cannot trace to a commit. A tag shows a change is in the codebase, never that it was deployed or used. The [guide](docs/guide.md#project-review) has the details.
 
