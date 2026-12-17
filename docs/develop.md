@@ -60,7 +60,7 @@ npm i --no-save playwright && npx playwright install chromium
 node scripts/web-shot.mjs <out dir>
 ```
 
-That check runs with reduced motion, so the All sessions sonar holds still there. `node scripts/fleet-demo.mjs <out dir> [seconds]` shows it moving: it adds sessions that work, wait and idle, feeds them tool calls (some from subagents, a few failed) and screenshots the page every few seconds, then once at phone width.
+That check runs with reduced motion, so the All sessions map holds still there. `node scripts/fleet-demo.mjs <out dir> [seconds]` shows it moving: it adds six sessions with their own branches, models and tool habits (one in a failing test loop, two waiting for approval, one idle), feeds them tool calls at their pace (some from subagents) and screenshots the page every few seconds, then once at phone width.
 
 `server/kiro.mjs` turns Kiro Crew's crew logs into snapshots, and `server/web.mjs` polls it every 2 seconds (`AGENTMON_KIRO_POLL_MS`) unless it serves a fixture. `foldCrewLog` is the only code that knows the crew log's entry types; it skips the ones it does not know, as that format asks. Tool text is not in the crew log, so `toolText` reads it from the chat's transcript in `~/.kiro/crew/sessions/`, an internal format. `KIROCREW_HOME` points both at another folder: the tests set it, so no test server lists your own chats. `AGENTMON_KIRO_IDLE_MS` is how long a chat outside a turn stays listed. A session the mod posts under the same id wins over the crew log's.
 

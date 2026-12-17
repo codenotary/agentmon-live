@@ -2,18 +2,17 @@ import NumberFlow from '@number-flow/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { dur, time, usdText } from '../format.ts'
-import { activityOf, fleetOf, mixOf, paceWord, pushSample, rateOf, tickerOf, type Fleet as FleetData, type FleetRow, type FleetState, type Pace, type Sample, type TickerItem, type WorkKind } from '../fleet.ts'
+import { activityOf, fleetOf, lookOf, mixOf, nameOf, routesOf, paceWord, pushSample, rateOf, tickerOf, type Fleet as FleetData, type Look, type Pace, type Sample, type TickerItem, type WorkKind } from '../fleet.ts'
 import { fill } from '../kpi.ts'
 import type { Page } from '../labels.ts'
 import { openSession, useStore, useTick } from '../store.ts'
-import { FleetSonar } from './FleetSonar.tsx'
+import { FleetFlow } from './FleetFlow.tsx'
 
 // The page keeps half an hour of what it saw, one sample every few seconds.
 const SAMPLE_MS = 5000
 const SAMPLES = 360
 const TICKER_MS = 7000
 
-const stateWords = (p: Page): Record<FleetState, string> => ({ waiting: p.allWaiting, active: p.live, idle: p.idle, silent: p.noSignal })
 const hhmm = (at: number) => time(at).slice(0, 5)
 
 function Clock({ lang, resetsAt, p }: { lang: string; resetsAt?: number; p: Page }) {
@@ -97,12 +96,11 @@ function Line({ points, tone, label }: { points: readonly number[]; tone: 'work'
   )
 }
 
-type Look = 'work' | 'wait' | 'look' | 'idle' | 'off'
-const lookOf = (r: FleetRow): Look => (r.state === 'silent' ? 'off' : r.state === 'waiting' ? 'wait' : r.need !== undefined ? 'look' : r.state === 'active' ? 'work' : 'idle')
-const nameOf = (r: FleetRow) => (r.label ? `${r.project} · ${r.label}` : r.project)
 
 const KIND_ORDER: readonly WorkKind[] = ['shell', 'edit', 'read', 'agent', 'web', 'mcp', 'other']
 const LIST_ROWS = 8
+// Narrower than this, a part of the bar has no room for its name below; its title still names it.
+const MIX_NAMED_PCT = 7
 
 function headline(f: FleetData, p: Page): string {
   const { kind, row } = f.head
@@ -111,7 +109,7 @@ function headline(f: FleetData, p: Page): string {
   return kind === 'working' ? fill(p.allHeadWorking, { n: f.counts.active }) : p.allHeadIdle
 }
 
-// Every session on one page: a sonar on the left, a few large figures on the right. A click on a session opens its own view.
+// Every session on one page: a flow map on the left, a few large figures and the sessions on the right. A click picks a session, a double click opens it.
 export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const sessions = useStore(st => st.sessions)
   const silent = useStore(st => st.silent)
@@ -120,7 +118,6 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const tick = useTick()
   // With the server gone, no session's state can be trusted.
   const f = useMemo(() => fleetOf(sessions, isDown ? new Set(sessions.keys()) : silent), [sessions, silent, isDown])
-  const words = useMemo(() => stateWords(p), [p])
   const quiet = isDown ? new Set(sessions.keys()) : silent
   // Whole minutes: a new one starts the chart, so it moves on the minute, not each second.
   const minute = Math.floor(Date.now() / 60_000)
@@ -128,12 +125,14 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const activity = useMemo(() => activityOf(sessions, quiet, (minute + 1) * 60_000), [sessions, quiet, minute])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const mix = useMemo(() => mixOf(sessions, quiet, Date.now()), [sessions, quiet, minute])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const routes = useMemo(() => routesOf(sessions, quiet, Date.now()), [sessions, quiet, minute])
   const full = activity.calls.slice(0, -1)
   const lastMinute = full.at(-1) ?? 0
   const paceIs = paceWord(activity.calls)
   const paceText: Record<Pace, string> = { busy: p.allPaceBusy, normal: p.allPaceNormal, quiet: p.allPaceQuiet }
-  const kindText: Record<WorkKind, string> = { shell: p.allKindShell, edit: p.allKindEdit, read: p.allKindRead, agent: p.allKindAgent, web: p.allKindWeb, mcp: p.allKindMcp, other: p.allKindOther }
-  const lookText: Record<Look, string> = { work: p.live, wait: p.allWaiting, look: p.allStopLook, idle: p.idle, off: p.noSignal }
+  const kindText = useMemo((): Record<WorkKind, string> => ({ shell: p.allKindShell, edit: p.allKindEdit, read: p.allKindRead, agent: p.allKindAgent, web: p.allKindWeb, mcp: p.allKindMcp, other: p.allKindOther }), [p])
+  const lookText = useMemo((): Record<Look, string> => ({ work: p.live, wait: p.allWaiting, look: p.allStopLook, idle: p.idle, off: p.noSignal }), [p])
 
   // What the page saw over time: kept here, so it starts when the page opens.
   // shortcut: the history lives in this tab only, so a reload starts the spend rate and the waiting line afresh; keep it on the server if people want it across reloads.
@@ -152,7 +151,7 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const toLook = f.rows.filter(r => r.state !== 'waiting' && r.state !== 'silent' && r.need !== undefined).length
   const needs = f.counts.waiting + toLook
 
-  // The session the detail below the list shows: the one picked, else the sonar's first stop, else the first.
+  // The session the detail below the list shows: the one picked, else the first that waits or needs a look, else the first.
   const [picked, setPicked] = useState<string>()
   const list = f.rows.filter(r => !r.isOld).slice(0, LIST_ROWS)
   const shown = f.rows.find(r => r.id === picked) ?? f.stops[0]?.row ?? list[0]
@@ -166,7 +165,7 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
         <Clock lang={lang} resetsAt={f.quotaResetsAt} p={p} />
       </header>
       <div className="fleet-grid">
-        <FleetSonar fleet={f} sessions={sessions} p={p} words={words} isStill={isDown} onOpen={openSession} />
+        <FleetFlow fleet={f} routes={routes} p={p} kindText={kindText} lookText={lookText} picked={shown?.id} isStill={isDown} onPick={setPicked} onOpen={openSession} />
         <div className="flex min-w-0 flex-col gap-7">
           <div className="fleet-stats">
             <div>
@@ -187,8 +186,8 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
             <div className="fleet-mix" data-testid="fleet-bar">
               {mix.parts.length === 0 ? <span className="fleet-mix-empty">{p.allMixNone}</span> : [...mix.parts].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map(x => (
                 <span key={x.kind} className="fleet-mix-part" data-kind={x.kind} style={{ flexGrow: Math.max(x.pct, 4) }} title={`${kindText[x.kind]} ${Math.round(x.pct)}%`}>
-                  <b>{Math.round(x.pct)}%</b>
-                  <span className="fleet-mix-below">{kindText[x.kind]}</span>
+                  {x.pct >= 4 ? <b>{Math.round(x.pct)}%</b> : null}
+                  {x.pct >= MIX_NAMED_PCT ? <span className="fleet-mix-below">{kindText[x.kind]}</span> : null}
                 </span>
               ))}
             </div>

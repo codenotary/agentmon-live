@@ -1097,7 +1097,7 @@ test('the page of all sessions puts who waits first, then who works, and names t
 
 })
 
-test('the sonar of all sessions draws closer who needs you, keeps each bearing, and the tour visits who waits first', async () => {
+test('the map of all sessions draws nearer who needs you, keeps each bearing, and points to who waits first', async () => {
   const { fleetOf, contactsOf, needOf, projectOf, rateOf, tickerOf } = await import('../../web/src/fleet.ts')
   // A worktree is its project's; a Windows path too.
   assert.equal(projectOf('/home/dev/app/.claude/worktrees/feat-x'), 'app')
@@ -1178,4 +1178,18 @@ test('the right column of all sessions says where the work goes, calls a minute,
   assert.equal(paceWord([4, 4, 4, 1, 50]), 'quiet')
   assert.equal(paceWord([4, 4, 4, 4, 0]), 'normal')
   assert.equal(paceWord([0, 0, 3, 0]), undefined)
+})
+
+test('the flow map draws a route from each session to each kind of tool it used lately', async () => {
+  const { routesOf } = await import('../../web/src/fleet.ts')
+  const now = fixture.now
+  const call = (id, at, tool, more = {}) => ({ id, at, who: 'main session', tool, what: '', ...more })
+  const sessions = new Map([
+    ['b', { ...fixture, session: { id: 'b', cwd: '/x/b' }, trace: [call('1', now - 5000, 'Bash'), call('2', now - 2000, 'Bash', { isFailed: true }), call('3', now - 20 * 60_000, 'Edit')] }],
+    ['a', { ...fixture, session: { id: 'a', cwd: '/x/a' }, trace: [call('4', now - 1000, 'Grep'), call('5', now - 3000, 'Edit')] }],
+    ['c', { ...fixture, session: { id: 'c', cwd: '/x/c' }, trace: [call('6', now - 1000, 'Bash')] }],
+  ])
+  const routes = routesOf(sessions, new Set(['c']), now)
+  assert.deepEqual(routes.map(r => [r.session, r.kind, r.n, r.failed]), [['a', 'edit', 1, 0], ['a', 'read', 1, 0], ['b', 'shell', 2, 1]])
+  assert.equal(routes[2].lastAt, now - 2000)
 })

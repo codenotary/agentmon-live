@@ -9,7 +9,7 @@ export type FleetRow = {
   name: string
   // The project folder the session works in; a worktree counts as its project.
   project: string
-  // The short name beside its project on the sonar: the branch, with the id when two share one.
+  // The short name beside its project on the map: the branch, with the id when two share one.
   label: string
   state: FleetState
   // What it does now, or did last; empty when nothing is known.
@@ -47,7 +47,7 @@ export type Fleet = {
   running: RunningCall[]
   // The one sentence on top: the first session that waits, else the first with an urgent item, else how many work.
   head: { kind: 'waits' | 'look' | 'working' | 'idle'; row?: FleetRow }
-  // What the sonar's card names in turn: who waits, then who needs a look.
+  // Who the page points to first: who waits, then who needs a look.
   stops: { row: FleetRow; kind: 'waits' | 'look' }[]
 }
 
@@ -146,7 +146,7 @@ export function fleetOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: Read
   }
 }
 
-// The sonar: you at the centre, each session a contact. The more it needs you, the closer it sits; its bearing follows its id, so it stays put as others come and go.
+// Where each session sits on the map. The more it needs you, the nearer the middle; its bearing follows its id, so it stays put as others come and go.
 export type Contact = { id: string; angle: number; r: number; need: number }
 
 // FNV-1a: the same id gives the same bearing in every browser.
@@ -219,6 +219,28 @@ export function mixOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: Readon
     sessions: new Set(recent.map(c => c.session)).size,
     agentPct: calls ? Math.round((recent.filter(c => c.isAgent).length / calls) * 100) : 0,
   }
+}
+
+// How a session shows on the map and in the list: working, waiting for you, with an urgent item, idle, or gone quiet.
+export type Look = 'work' | 'wait' | 'look' | 'idle' | 'off'
+export const lookOf = (r: Pick<FleetRow, 'state' | 'need'>): Look => (r.state === 'silent' ? 'off' : r.state === 'waiting' ? 'wait' : r.need !== undefined ? 'look' : r.state === 'active' ? 'work' : 'idle')
+export const nameOf = (r: Pick<FleetRow, 'project' | 'label'>) => (r.label ? `${r.project} · ${r.label}` : r.project)
+
+// The flow map's routes: which kinds of tool each session used in the last minutes, how often, how many failed, and when last.
+export type Route = { session: string; kind: WorkKind; n: number; failed: number; lastAt: number }
+export function routesOf(sessions: ReadonlyMap<string, WebSnapshot>, silent: ReadonlySet<string>, now: number, windowMs = 10 * 60_000): Route[] {
+  const routes = new Map<string, Route>()
+  for (const c of callsOf(sessions, silent)) {
+    if (c.at <= now - windowMs || c.at > now) continue
+    const kind = kindOfTool(c.tool)
+    const key = `${c.session}\u0000${kind}`
+    const r = routes.get(key) ?? { session: c.session, kind, n: 0, failed: 0, lastAt: 0 }
+    r.n += 1
+    if (c.isFailed) r.failed += 1
+    r.lastAt = Math.max(r.lastAt, c.at)
+    routes.set(key, r)
+  }
+  return [...routes.values()].sort((a, b) => a.session.localeCompare(b.session) || WORK_KINDS.indexOf(a.kind) - WORK_KINDS.indexOf(b.kind))
 }
 
 // Calls a minute across the sessions for the last `minutes` whole minutes, oldest first, with the failed ones; the last bucket is the minute under way.
