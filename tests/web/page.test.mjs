@@ -1063,3 +1063,42 @@ test('the session card holds the gate verdict and numbers, and leaves out what i
   assert.equal(bare.headline, undefined)
   assert.deepEqual(bare.rows.map(r => r.label), [PAGE_EN.turns, PAGE_EN.files])
 })
+
+test('the page of all sessions puts who waits first, then who works, and names the first wait on top', async () => {
+  const { fleetOf, sharesOf } = await import('../../web/src/fleet.ts')
+  const at = fixture.now
+  const with_ = (id, cwd, more) => [id, { ...fixture, session: { id, cwd }, ...more }]
+  const idle = { active: [], agents: [], focus: [], main: { ...fixture.main, turnLive: false }, usage: { ...fixture.usage, usd: 1 } }
+  const asking = { ...idle, active: [{ id: 'c1', who: 'main session', tool: 'Bash', what: 'npm publish', startedAt: at - 90_000, isAsking: true }], usage: { ...fixture.usage, usd: 3 } }
+  const sessions = new Map([
+    with_('a', '/home/dev/working', {}),
+    with_('b', '/home/dev/resting', idle),
+    with_('c', '/home/dev/asking', asking),
+    with_('d', '/home/dev/gone', idle),
+    ['e', { v: 0, session: { id: 'e', cwd: '/home/dev/old' } }],
+  ])
+  const f = fleetOf(sessions, new Set(['d']))
+  assert.deepEqual(f.rows.map(r => [r.id, r.state]), [['c', 'waiting'], ['a', 'active'], ['b', 'idle'], ['e', 'idle'], ['d', 'silent']])
+  assert.deepEqual(f.counts, { waiting: 1, active: 1, idle: 2, silent: 1 })
+  assert.equal(f.rows[0].doing, 'Bash npm publish')
+  assert.equal(f.longestWaitMs, 90_000)
+  assert.equal(f.usd, 8.42 + 1 + 3 + 1)
+  assert.equal(f.quotaPct, 12)
+  assert.equal(f.head.kind, 'waits')
+  assert.equal(f.head.row.id, 'c')
+  assert.equal(f.rows.find(r => r.id === 'e').isOld, true)
+  // The fixture's first focus item is urgent: it shows on the session's row.
+  assert.equal(f.rows.find(r => r.id === 'a').urgent, 1)
+
+  // With nobody waiting, an urgent item is the headline; with none either, the working count.
+  assert.equal(fleetOf(new Map([with_('a', '/x', {})]), new Set()).head.kind, 'look')
+  assert.equal(fleetOf(new Map([with_('a', '/x', { focus: [] })]), new Set()).head.kind, 'working')
+  assert.equal(fleetOf(new Map([with_('b', '/y', idle)]), new Set()).head.kind, 'idle')
+
+  // A lone session among many still gets room for its word, and the parts fill the bar.
+  const shares = sharesOf({ waiting: 1, active: 30, idle: 0, silent: 0 })
+  assert.deepEqual(shares.map(x => x.state), ['waiting', 'active'])
+  assert.ok(shares[0].pct > 10)
+  assert.equal(Math.round(shares.reduce((a, x) => a + x.pct, 0)), 100)
+  assert.deepEqual(sharesOf({ waiting: 0, active: 0, idle: 0, silent: 0 }), [])
+})

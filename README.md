@@ -189,7 +189,7 @@ Speaks English, German, French, Spanish, Chinese and Japanese, and follows your 
 
 Press `o`, or run `/agentmon open`. It needs `node` on your `PATH`, which Claude Code does not include; everything else works without it. It is local only, and the one thing it can change is showing or hiding the pane.
 
-One page, with a rail that moves between its sections: [Overview](#overview) · [Tool calls](#tool-calls) · [Verification](#verification) · [Subagents](#subagents) · [Files](#files) · [Session log](#session-log). Each section folds, each widget has an `i` that explains it, and every running session is one click away in the top bar. Open [Kiro Crew](#kiro-crew) chats show there too. The pictures show a made-up session.
+One page, with a rail that moves between its sections: [Overview](#overview) · [Tool calls](#tool-calls) · [Verification](#verification) · [Subagents](#subagents) · [Files](#files) · [Session log](#session-log). Each section folds, each widget has an `i` that explains it, and every running session is one click away in the top bar, or all of them on one page with [All sessions](#all-sessions). Open [Kiro Crew](#kiro-crew) chats show there too. The pictures show a made-up session.
 
 ### Overview
 
@@ -234,6 +234,10 @@ Edited files, paths inside the project, grouped by whether they still need a tes
 One searchable stream of your prompts, Claude's answers, tool calls and subagents. A subagent is one row that unfolds to its calls, equal calls merge, and a failed call keeps its own red row. Filter with the buttons, or click a red bar to go to that failure.
 
 ![Session log with filter buttons, activity bars and rows](docs/web/log.png)
+
+### All sessions
+
+**All sessions** in the top bar puts every running session on one page, for a second screen: how many work, how many wait for you and for how long, what they have spent together, and your 5-hour quota. A tile per session says what it is doing, waiting ones first; a bar shows the mix, cost bars compare the sessions, and one sentence names the first session that needs you. Click a tile to open that session's own page. The address (`#sessions`) keeps the page over a reload.
 
 ### Your own views
 

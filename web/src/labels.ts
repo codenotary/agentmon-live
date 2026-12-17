@@ -276,7 +276,24 @@ export const PAGE_EN = {
   "reviewCostTable": "Show as a table",
   "reviewCostCol": "Cost",
   "reviewWeekOf": "Week of {day}",
-  "reviewDay": "Day"
+  "reviewDay": "Day",
+  "allSessions": "All sessions",
+  "allHint": "Every session at a glance: who works, who waits for you, and what it cost",
+  "allWorking": "Working now",
+  "allWaiting": "Waiting for you",
+  "allSpent": "Spent so far",
+  "allListed": "sessions listed: {n}",
+  "allLongest": "longest wait {t}",
+  "allNoneWaiting": "nobody waits",
+  "allDoing": "What the sessions are doing",
+  "allCost": "Cost by session",
+  "allHeadWaits": "{name} waits for you: {what}",
+  "allHeadLook": "{name} needs a look: {what}",
+  "allHeadWorking": "Nothing waits for you. Sessions working: {n}.",
+  "allHeadIdle": "Nothing waits for you, and no session is working.",
+  "allMore": "and {n} more",
+  "allNothing": "Nothing needs you.",
+  "allFoot": "Cost adds up each listed session's own figure. The quota is your plan's, shared by every session. Click a session to open it."
 }
 
 export type Page = typeof PAGE_EN

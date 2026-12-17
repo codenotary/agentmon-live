@@ -38,6 +38,10 @@ export type { Trend } from './sessions.ts'
 // The Review page's state: the projects the server found, the one shown and its history. `failed` holds why it could not be read.
 // `indexes` holds every project read, for the overview across them; `index` is the one shown.
 export type Review = { repos: RepoItem[] | null; repoId: string; index: ReviewIndex | null; indexes: Record<string, ReviewIndex>; period: string; isLoading: boolean; isFailed: boolean }
+export type Mode = 'live' | 'all' | 'review'
+// The address keeps the page: `#sessions` is every session, `#review` the review, anything else one session.
+const MODE_HASH: Record<Mode, string> = { live: '', all: '#sessions', review: '#review' }
+export const modeOfHash = (hash: string): Mode => (hash === MODE_HASH.review ? 'review' : hash === MODE_HASH.all ? 'all' : 'live')
 export type State = SessionState & {
   isDown: boolean
   // The server took this browser for another account's.
@@ -55,8 +59,8 @@ export type State = SessionState & {
   // The view files the server read, and the one on screen ('' for the default page).
   views: ViewList
   viewName: string
-  // The live sessions, or the project review.
-  mode: 'live' | 'review'
+  // One session's live view, every session on one page, or the project review.
+  mode: Mode
   review: Review
 }
 
@@ -98,7 +102,7 @@ let state: State = {
   isPaletteOpen: false,
   views: { views: [], active: '' },
   viewName: load(VIEW_KEY) ?? '',
-  mode: typeof location !== 'undefined' && location.hash === '#review' ? 'review' : 'live',
+  mode: typeof location !== 'undefined' ? modeOfHash(location.hash) : 'live',
   review: { repos: null, repoId: load(REPO_KEY) ?? '', index: null, indexes: {}, period: '', isLoading: false, isFailed: false },
 }
 const listeners = new Set<() => void>()
@@ -311,9 +315,16 @@ const setReview = (patch: Partial<Review>) => set({ review: { ...state.review, .
 export function setMode(mode: State['mode']): void {
   if (isReviewDemo && mode === 'live') return
   if (mode === state.mode) return
-  history.replaceState(null, '', location.pathname + location.search + (mode === 'review' ? '#review' : ''))
+  history.replaceState(null, '', location.pathname + location.search + MODE_HASH[mode])
   set({ mode })
   if (mode === 'review') void loadRepos()
+}
+
+// From the page of all sessions to one of them.
+export function openSession(id: string): void {
+  setMode('live')
+  pick(id)
+  window.scrollTo({ top: 0 })
 }
 
 async function getJson<T>(path: string): Promise<T | undefined> {
@@ -454,4 +465,8 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 })
 
 // A link to `#review` on an open page, or the back button, changes only the hash.
-if (typeof window !== 'undefined') window.addEventListener('hashchange', () => setMode(location.hash === '#review' ? 'review' : 'live'))
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => {
+  // A section link (`#section-log`) on the live page is no change of page.
+  const mode = modeOfHash(location.hash)
+  if (mode !== 'live' || state.mode !== 'live') setMode(mode)
+})

@@ -171,6 +171,17 @@ With no desktop session there, the server still listens on the remote machine, s
 ssh -L 47311:127.0.0.1:47311 <user>@<host>
 ```
 
+### All sessions
+
+**All sessions** in the web view's top bar, its entry in the session list, or the command palette puts every listed session on one page; the address (`#sessions`) keeps it over a reload. Click a session's tile, or pick one in the session list, to open that session's own page.
+
+- **Figures:** sessions working now; sessions waiting for you, with the longest wait so far (a call waiting for approval, timed from when it started); and what the listed sessions have spent, each session's own figure added up, with the 5-hour quota from the session that reported last, since every session of one account shares it. A session that reports credits instead of cost adds nothing to the sum.
+- **Tiles:** one per session, waiting first, then working, idle and `no signal`, the costliest first within each. A tile shows the folder and branch, what the session is doing (the call that waits, a waiting subagent, the running call or subagent, else the last prompt's first line), its model, cost and context, and the done gate's attention score for the prompt under way. A session of another AgentMon version shows its folder and a note to update it.
+- **What the sessions are doing:** one bar split into working, waiting, idle and `no signal`, by count; a small part keeps room for its word.
+- **Cost by session** and **Needs attention:** the six costliest sessions as bars, and each session's first urgent item, with a count of its others. Click an item to open its session.
+- **The sentence at the bottom** names the first session that waits for you, else the first with an urgent item, else how many sessions work.
+- The top bar leaves out one session's model and done gate here. With the server gone, every session reads `no signal`.
+
 ### Project review
 
 **Review** in the web view's top bar, or `/agentmon review`, swaps the live sessions for a review of a project's history; **Live sessions** goes back, and the address (`#review`) keeps the page over a reload. It works with no session running.

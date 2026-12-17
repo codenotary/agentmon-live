@@ -283,7 +283,24 @@
       "steps": "Turn steps",
       "helpSteps": "The current turn step by step, newest first: each model request and each call of the main session, with who acted and how long it took. Quiet repeats fold into one row with a count. Click a call for its details.",
       "stepsCut": "earlier steps not shown",
-      "allSteps": "All"
+      "allSteps": "All",
+      "allSessions": "All sessions",
+      "allHint": "Every session at a glance: who works, who waits for you, and what it cost",
+      "allWorking": "Working now",
+      "allWaiting": "Waiting for you",
+      "allSpent": "Spent so far",
+      "allListed": "sessions listed: {n}",
+      "allLongest": "longest wait {t}",
+      "allNoneWaiting": "nobody waits",
+      "allDoing": "What the sessions are doing",
+      "allCost": "Cost by session",
+      "allHeadWaits": "{name} waits for you: {what}",
+      "allHeadLook": "{name} needs a look: {what}",
+      "allHeadWorking": "Nothing waits for you. Sessions working: {n}.",
+      "allHeadIdle": "Nothing waits for you, and no session is working.",
+      "allMore": "and {n} more",
+      "allNothing": "Nothing needs you.",
+      "allFoot": "Cost adds up each listed session's own figure. The quota is your plan's, shared by every session. Click a session to open it."
     },
     "status": {
       "running": "running",
@@ -365,7 +382,12 @@
     ],
     "usd": 8.42,
     "compactPct": 78,
-    "cache": { "ttl": "1h", "expiresAt": 1793804104000, "readUsd": 0.12, "writeUsd": 1.9 }
+    "cache": {
+      "ttl": "1h",
+      "expiresAt": 1793804104000,
+      "readUsd": 0.12,
+      "writeUsd": 1.9
+    }
   },
   "turns": [
     {
