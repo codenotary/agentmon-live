@@ -398,6 +398,7 @@ export const fr: Strings = {
   gatePassed: 'rien d’ouvert au dernier arrêt',
   gateLeft: 'arrêté avec ceci encore ouvert :',
   gateNoStop: 'un autre mod a sauté le hook Stop : vérifié après la réponse, rien renvoyé',
+  gateNoStopToast: "Le done gate a trouvé des manques qu'il n'a pas pu renvoyer (un autre mod a sauté le hook Stop). Appuyez sur f dans AgentMon Live pour les envoyer à Claude.",
   gateEarlier: 'plus tôt dans cette session :',
   gateSent: 'renvoyé à Claude :',
   fableSays: text => `Fable, un modèle de relecture qui peut se tromper, dit : ${text}`,

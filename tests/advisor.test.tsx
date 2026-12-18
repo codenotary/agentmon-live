@@ -21,14 +21,17 @@ const STOP = { stop_hook_active: false, last_assistant_message: 'All done.' } as
 const USAGE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
 // The engine answers every test needs; copied from agentmon.test.tsx. A command containing `fail` fails; `outputs` is what a command prints, `denied` the commands the person denies.
-// An output list answers the command's calls in turn.
-function engine(on: On, outputs: Record<string, string | string[]> = {}, denied: string[] = []) {
+// An output list answers the command's calls in turn; `toasts` gathers the toasts shown.
+function engine(on: On, outputs: Record<string, string | string[]> = {}, denied: string[] = [], toasts: string[] = []) {
   on('command.register', () => ({ value: { command: 'agentmon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, tokens: 1000, percent: 1 }, rateLimits: [] } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   on('classic.Stop', () => ({}))
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
@@ -1234,7 +1237,8 @@ test('a subagent an earlier turn started does not bring Fable to a later turn th
 test('a Stop another mod passes on past this one still gets a verdict in the pane, never a send-back', async ($, on) => {
   const clock = mock.clock(on)
   const prompts: string[] = []
-  engine(on)
+  const toasts: string[] = []
+  engine(on, {}, [], toasts)
   fable(on, prompts)
   await start($)
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/parser.ts', old_string: 'a', new_string: 'b' })
@@ -1247,6 +1251,8 @@ test('a Stop another mod passes on past this one still gets a verdict in the pan
   expect(await ui.find({ type: 'Text', text: /^ {2}- test failed: npm test -- fail$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^↩ sent back to Claude:$/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /another mod skipped the Stop hook/ })).toBeTruthy()
+  // Gaps nobody sent back get a toast, so they are seen before the next prompt.
+  expect(toasts.filter(x => x.includes('Press f')).length).toBe(1)
   await ui.unmount()
 })
 

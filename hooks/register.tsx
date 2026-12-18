@@ -135,6 +135,8 @@ async function recordGate($: EngineInterface, turn: Turn, found: Found, ref: str
     await addLog($, { who: t.gateLog.who, what: ref, result: ok ? t.gateLog.passed : isSent ? t.gateLog.sent : t.gateLog.open })
     // A turn sent back goes on by itself; only one that ends needs the person.
     if (!isSent) void notify($, `${t.gateLog.who}: ${ok ? t.gateLog.passed : t.gateLog.open} ${ref}`).catch(() => undefined)
+    // Gaps found after a skipped Stop reach Claude only through `f`: say so before the next prompt.
+    if (!ok && !stop) $.ui.toast(t.gateNoStopToast)
   }
   void debug($, 'gate', { mode: cfg.advisorMode, gaps: found.lines.length, sent: isSent, judged: found.judged, stopHook, stop })
   // A turn's last events are saved now, not 10 seconds later: the session may end right after its stop.
