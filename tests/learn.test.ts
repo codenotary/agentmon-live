@@ -229,8 +229,8 @@ test('an instruction file over 200 lines or full of shouted rules is flagged; me
 })
 
 // What the engine answers; the store is a map the test reads back.
-// `memory` names the files in the project's memory folder, `dirs` the folders any other listing shows.
-function engine(on: On, store: Map<string, unknown>, toasts: string[], transcripts: string[] = [], memory: string[] = [], cap = Infinity, loaded: string[] = [], dirs: string[] = []) {
+// `memory` names the files in the project's memory folder, `dirs` the folders a listing of each path shows.
+function engine(on: On, store: Map<string, unknown>, toasts: string[], transcripts: string[] = [], memory: string[] = [], cap = Infinity, loaded: string[] = [], dirs: Record<string, string[]> = {}) {
   on('command.register', () => ({ value: { command: 'agentmon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -251,7 +251,7 @@ function engine(on: On, store: Map<string, unknown>, toasts: string[], transcrip
   })
   on('env.get', () => ({ value: '/h' }))
   const entry = (name: string) => ({ name, kind: 'file', size: 10, mtimeMs: 1 })
-  on('fs.list', (_, e) => ({ value: (e.path.endsWith('/memory') ? memory.map(entry) : [...transcripts.map(n => entry(`${n}.jsonl`)), ...dirs.map(n => ({ ...entry(n), kind: 'dir' }))]) as never }))
+  on('fs.list', (_, e) => ({ value: (e.path.endsWith('/memory') ? memory.map(entry) : [...transcripts.map(n => entry(`${n}.jsonl`)), ...(dirs[e.path] ?? []).map(n => ({ ...entry(n), kind: 'dir' }))]) as never }))
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     const next = new Map(store).set(e.key, e.value)
@@ -371,21 +371,30 @@ test('a relative path is read from the project: gone there it is stale, from ano
   expect(viewOf(store).mem.map(f => `${f.kind}:${f.detail}`)).toEqual(['staleRef:memory/notes.md → hooks/gone.ts'])
 })
 
-test('in a workspace root, a relative path is looked up in each repository under it, with or without `./`', async ($, on) => {
+test('in a workspace root, a relative path is looked up in each repository under it, with or without `./`, the repositories read once', async ($, on) => {
   const clock = mock.clock(on)
   const store = new Map<string, unknown>()
   const note = '/h/projects/-w/memory/notes.md'
-  engine(on, store, [], [], ['notes.md'], Infinity, [], ['agentx', 'docs'])
+  engine(on, store, [], [], ['notes.md'], Infinity, [], { '/w': ['agentx', 'docs'], '/w/agentx': ['scripts', 'docs'], '/w/docs': ['plans'] })
   on('fs.read', (_, e) => {
-    if (e.path === note) return { value: '---\nname: notes\ndescription: notes\n---\n`./scripts/start.sh` `docs/plans/a.md` `docs/gone.md` `./tools/gone.sh`' }
+    if (e.path === note) return { value: '---\nname: notes\ndescription: notes\n---\n`./scripts/start.sh` `docs/plans/a.md` `docs/gone.md` `./tools/gone.sh` `./gone.ts`' }
     throw new Error('ENOENT')
   })
   const there = ['/w/agentx/.git', '/w/docs/.git', '/w/docs', '/w/agentx/scripts', '/w/agentx/scripts/start.sh', '/w/agentx/docs', '/w/agentx/docs/plans/a.md', '/w/tools']
-  on('fs.exists', (_, e) => ({ value: there.includes(e.path) }))
+  let gits = 0
+  on('fs.exists', (_, e) => {
+    if (e.path.endsWith('/.git')) gits++
+    return { value: there.includes(e.path) }
+  })
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   await clock.advance(1000)
   await clock.settle()
-  expect(viewOf(store, '/w').mem.map(f => f.detail).sort()).toEqual(['memory/notes.md → ./tools/gone.sh', 'memory/notes.md → docs/gone.md'])
+  expect(viewOf(store, '/w').mem.map(f => f.detail).sort()).toEqual(['memory/notes.md → ./gone.ts', 'memory/notes.md → ./tools/gone.sh', 'memory/notes.md → docs/gone.md'])
+  await $.turn.start({ text: 'go', turnId: 'm1' })
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' })
+  await clock.advance(1000)
+  await clock.settle()
+  expect(gits).toBe(2)
 })
 
 test('a memory file shrunk outside Edit and Write is checked again at the turn end', async ($, on) => {

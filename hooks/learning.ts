@@ -326,9 +326,24 @@ export function queueMemoryCheck($: EngineInterface) {
 
 // A ref whose top folder is missing under `root` belongs elsewhere: another repository, or a URL route (`/api/config`).
 async function lookup($: EngineInterface, root: string, ref: string): Promise<'found' | 'missing' | 'elsewhere'> {
-  if (!(await $.fs.exists(root + ref.slice(0, ref.indexOf('/', 1))).catch(() => true))) return 'elsewhere'
+  const cut = ref.indexOf('/', 1)
+  if (cut > 0 && !(await $.fs.exists(root + ref.slice(0, cut)).catch(() => true))) return 'elsewhere'
   return (await $.fs.exists(root + ref).catch(() => true)) ? 'found' : 'missing'
 }
+
+// The git repositories right under `dir`, each with its top-level names, so a ref is looked up only where its top folder is.
+async function childRepos($: EngineInterface, dir: string): Promise<{ root: string; tops: Set<string> }[]> {
+  const dirs = (await $.fs.list(dir).catch(() => [])).filter(e => e.kind === 'dir')
+  const repos = await Promise.all(dirs.map(async e => {
+    const path = `${dir}/${e.name}`
+    if (!(await $.fs.exists(`${path}/.git`).catch(() => false))) return undefined
+    return { root: `${path}/`, tops: new Set((await $.fs.list(path).catch(() => [])).map(x => x.name)) }
+  }))
+  return repos.filter(r => r !== undefined)
+}
+
+// shortcut: read once per session folder, so a repository cloned during the session is not seen; read again on a change if that matters.
+let repoCache: { dir: string; repos: { root: string; tops: Set<string> }[] } | undefined
 
 // The memory and instruction files the session loads, plus the project's auto-memory folder.
 let lastMem: string | undefined
@@ -347,12 +362,14 @@ async function checkMemory($: EngineInterface) {
   const missing = new Map<string, string>()
   const refs = [...refsOf(files, home, [memDir, cwd])]
   // In a workspace root that holds several repositories, a relative ref may name a file in any of them.
-  const dirs = (await $.fs.list(cwd).catch(() => [])).filter(e => e.kind === 'dir')
-  const repos = (await Promise.all(dirs.map(async e => (await $.fs.exists(`${cwd}/${e.name}/.git`).catch(() => false)) ? `${cwd}/${e.name}/` : ''))).filter(r => r)
+  if (repoCache?.dir !== cwd) repoCache = { dir: cwd, repos: await childRepos($, cwd) }
+  const { repos } = repoCache
   // All lookups at once: the cap is per file, so a big folder names thousands of paths.
   const gone = await Promise.all(refs.map(async ([ref]) => {
     if (ref.startsWith('/')) return (await lookup($, '', ref)) === 'missing'
-    const looks = await Promise.all([`${cwd}/`, ...repos].map(root => lookup($, root, ref.replace(/^(\.\/)+/, ''))))
+    const rel = ref.replace(/^(\.\/)+/, '')
+    const top = rel.slice(0, rel.indexOf('/'))
+    const looks = await Promise.all([`${cwd}/`, ...repos.filter(r => r.tops.has(top)).map(r => r.root)].map(root => lookup($, root, rel)))
     return looks.includes('missing') && !looks.includes('found')
   }))
   // In the files' order, so the same findings compare equal from run to run.
