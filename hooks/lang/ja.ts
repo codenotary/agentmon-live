@@ -398,6 +398,7 @@ export const ja: Strings = {
   gatePassed: '前回の停止時に未完了なし',
   gateLeft: '未完了を残して停止：',
   gateNoStop: '別の mod が Stop フックを飛ばしました：回答後に確認、差し戻しなし',
+  gateNoStopToast: 'Done gate が差し戻せない不足を見つけました（別の mod が Stop フックを飛ばしました）。AgentMon Live で f を押すと Claude に送ります。',
   gateEarlier: 'このセッションの以前の結果：',
   gateSent: 'Claude に差し戻し：',
   fableSays: text => `レビュー用モデル Fable（誤る可能性あり）の指摘: ${text}`,

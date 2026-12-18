@@ -227,12 +227,24 @@ export async function saveTurn($: EngineInterface, u: { tokens?: number; window?
     }
     r.mcp = mcp
   }
+  // `session.compact` may never arrive (a mod outermost skips it); the transcript holds every compaction.
+  const logged = await compactsOf($, r.id)
+  if (logged) r.compactAt = logged
   const copy = structuredClone(r)
   await queue(async () => {
     await putSession($, copy)
   })
   await update($, learned, l => ({ ...upsert(l, copy), current: copy.id }))
   void writeWork($, (await read($, learned)).bench).catch(() => undefined)
+}
+
+// shortcut: needs `grep` on the PATH, so on Windows only the live event counts; read the file in parts if that matters there.
+async function compactsOf($: EngineInterface, id: string): Promise<number[] | undefined> {
+  const { conf } = await configDir($)
+  const r = await $.process.run(['grep', '-F', '"compact_boundary"', `${conf}/projects/${slug(cwd)}/${id}.jsonl`]).catch(() => undefined)
+  // Exit 1 is no match: no compaction yet. Anything else (no file, no grep) leaves the live count.
+  if (r?.exitCode === 1) return []
+  return r?.exitCode === 0 ? parseTranscript(id, r.stdout).compactAt : undefined
 }
 
 // `/agentmon learn [dir]`: past transcripts of this project, or of `dir`, into the store.
@@ -312,6 +324,12 @@ export function queueMemoryCheck($: EngineInterface) {
   })
 }
 
+// A ref whose top folder is missing under `root` belongs elsewhere: another repository, or a URL route (`/api/config`).
+async function lookup($: EngineInterface, root: string, ref: string): Promise<'found' | 'missing' | 'elsewhere'> {
+  if (!(await $.fs.exists(root + ref.slice(0, ref.indexOf('/', 1))).catch(() => true))) return 'elsewhere'
+  return (await $.fs.exists(root + ref).catch(() => true)) ? 'found' : 'missing'
+}
+
 // The memory and instruction files the session loads, plus the project's auto-memory folder.
 let lastMem: string | undefined
 
@@ -328,13 +346,14 @@ async function checkMemory($: EngineInterface) {
   }
   const missing = new Map<string, string>()
   const refs = [...refsOf(files, home, [memDir, cwd])]
+  // In a workspace root that holds several repositories, a relative ref may name a file in any of them.
+  const dirs = (await $.fs.list(cwd).catch(() => [])).filter(e => e.kind === 'dir')
+  const repos = (await Promise.all(dirs.map(async e => (await $.fs.exists(`${cwd}/${e.name}/.git`).catch(() => false)) ? `${cwd}/${e.name}/` : ''))).filter(r => r)
   // All lookups at once: the cap is per file, so a big folder names thousands of paths.
   const gone = await Promise.all(refs.map(async ([ref]) => {
-    // A relative ref is read from the project; one whose top folder is missing there belongs to another repository.
-    const root = ref.startsWith('/') ? '' : `${cwd}/`
-    // A ref whose top folder is missing (`/api/config`) is a URL route, not a path.
-    if (!(await $.fs.exists(root + ref.slice(0, ref.indexOf('/', 1))).catch(() => true))) return false
-    return !(await $.fs.exists(root + ref).catch(() => true))
+    if (ref.startsWith('/')) return (await lookup($, '', ref)) === 'missing'
+    const looks = await Promise.all([`${cwd}/`, ...repos].map(root => lookup($, root, ref.replace(/^(\.\/)+/, ''))))
+    return looks.includes('missing') && !looks.includes('found')
   }))
   // In the files' order, so the same findings compare equal from run to run.
   refs.forEach(([ref, file], i) => { if (gone[i]) missing.set(ref, file) })

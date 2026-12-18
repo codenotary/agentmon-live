@@ -90,7 +90,8 @@ export function errSig(text: string): string | undefined {
   const [first = '', next] = mask(text).split('\n').map(l => l.trim()).filter(l => l)
   // A failed shell command opens with `Exit code N` whatever the cause: its first output line tells the causes apart.
   const code = first.match(/^Exit code (\d+)$/)
-  const line = code ? next : first
+  // A markdown heading (`### Error` from Playwright MCP) names no cause either.
+  const line = code || /^#{1,6}\s/.test(first) ? next : first
   if (!line || REJECTED.test(line)) return undefined
   return (code ? `exit ${code[1]}: ` : '') + line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
 }

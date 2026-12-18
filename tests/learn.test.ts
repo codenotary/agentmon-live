@@ -229,8 +229,8 @@ test('an instruction file over 200 lines or full of shouted rules is flagged; me
 })
 
 // What the engine answers; the store is a map the test reads back.
-// `memory` names the files in the project's memory folder.
-function engine(on: On, store: Map<string, unknown>, toasts: string[], transcripts: string[] = [], memory: string[] = [], cap = Infinity, loaded: string[] = []) {
+// `memory` names the files in the project's memory folder, `dirs` the folders any other listing shows.
+function engine(on: On, store: Map<string, unknown>, toasts: string[], transcripts: string[] = [], memory: string[] = [], cap = Infinity, loaded: string[] = [], dirs: string[] = []) {
   on('command.register', () => ({ value: { command: 'agentmon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -251,7 +251,7 @@ function engine(on: On, store: Map<string, unknown>, toasts: string[], transcrip
   })
   on('env.get', () => ({ value: '/h' }))
   const entry = (name: string) => ({ name, kind: 'file', size: 10, mtimeMs: 1 })
-  on('fs.list', (_, e) => ({ value: (e.path.endsWith('/memory') ? memory.map(entry) : transcripts.map(n => entry(`${n}.jsonl`))) as never }))
+  on('fs.list', (_, e) => ({ value: (e.path.endsWith('/memory') ? memory.map(entry) : [...transcripts.map(n => entry(`${n}.jsonl`)), ...dirs.map(n => ({ ...entry(n), kind: 'dir' }))]) as never }))
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => {
     const next = new Map(store).set(e.key, e.value)
@@ -287,6 +287,25 @@ test('a turn writes this session to the store; a known-flaky tool warns once', a
   expect(live?.tools['mcp__gh__issue']).toEqual({ calls: 2, errors: 2, big: 0, lastErr: 'timeout' })
   expect(live?.mcp).toEqual({ mcp__docs: 3000 })
   expect(live?.peak).toBe(50_000)
+})
+
+test('with no session.compact, the compactions come from the transcript, a resumed repeat counted once', async ($, on) => {
+  const clock = mock.clock(on)
+  const store = new Map<string, unknown>()
+  engine(on, store, [])
+  const line = (uuid: string, pre: number) => JSON.stringify({ type: 'system', subtype: 'compact_boundary', uuid, compactMetadata: { trigger: 'auto', preTokens: pre } })
+  const runs: (readonly string[])[] = []
+  on('process.run', (_, e) => {
+    runs.push(e.argv)
+    return { value: { exitCode: 0, stdout: [line('c1', 367_000), line('c2', 360_000), line('c1', 367_000)].join('\n'), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.turn.start({ text: 'go', turnId: 'm1' })
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' })
+  await clock.settle()
+  expect(runs.some(a => a.at(-1) === '/h/projects/-p/live.jsonl')).toBe(true)
+  expect(viewOf(store).sessions.find(s => s.id === 'live')?.compactAt).toEqual([367_000, 360_000])
 })
 
 test('a stop the done gate sends back is kept in the session record', async ($, on) => {
@@ -352,6 +371,23 @@ test('a relative path is read from the project: gone there it is stale, from ano
   expect(viewOf(store).mem.map(f => `${f.kind}:${f.detail}`)).toEqual(['staleRef:memory/notes.md → hooks/gone.ts'])
 })
 
+test('in a workspace root, a relative path is looked up in each repository under it, with or without `./`', async ($, on) => {
+  const clock = mock.clock(on)
+  const store = new Map<string, unknown>()
+  const note = '/h/projects/-w/memory/notes.md'
+  engine(on, store, [], [], ['notes.md'], Infinity, [], ['agentx', 'docs'])
+  on('fs.read', (_, e) => {
+    if (e.path === note) return { value: '---\nname: notes\ndescription: notes\n---\n`./scripts/start.sh` `docs/plans/a.md` `docs/gone.md` `./tools/gone.sh`' }
+    throw new Error('ENOENT')
+  })
+  const there = ['/w/agentx/.git', '/w/docs/.git', '/w/docs', '/w/agentx/scripts', '/w/agentx/scripts/start.sh', '/w/agentx/docs', '/w/agentx/docs/plans/a.md', '/w/tools']
+  on('fs.exists', (_, e) => ({ value: there.includes(e.path) }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await clock.advance(1000)
+  await clock.settle()
+  expect(viewOf(store, '/w').mem.map(f => f.detail).sort()).toEqual(['memory/notes.md → ./tools/gone.sh', 'memory/notes.md → docs/gone.md'])
+})
+
 test('a memory file shrunk outside Edit and Write is checked again at the turn end', async ($, on) => {
   const clock = mock.clock(on)
   const store = new Map<string, unknown>()
@@ -408,6 +444,13 @@ test('a failed shell command is keyed by its output, not by its exit line', asyn
   // No output, no cause to name: a grep with no match and a failed script would read as one error.
   expect(errSig('Exit code 1')).toBe(undefined)
   expect(errSig('Exit code 1\n')).toBe(undefined)
+})
+
+test('an error that opens with a markdown heading is keyed by the line after it', async () => {
+  expect(errSig('### Error\nTimeoutError: locator.click: Timeout 5000ms exceeded.')).toBe('TimeoutError: locator.click: Timeout #ms exceeded.')
+  expect(errSig('### Error\nTimeoutError: x')).not.toBe(errSig('### Error\nError: Access denied: file outside allowed roots'))
+  expect(errSig('### Error')).toBe(undefined)
+  expect(errSig('#hashtag failed')).toBe('#hashtag failed')
 })
 
 test('an error met in 3 sessions suggests a CLAUDE.md note', async () => {

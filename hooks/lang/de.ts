@@ -398,6 +398,7 @@ export const de: Strings = {
   gatePassed: 'beim letzten Stopp nichts offen',
   gateLeft: 'aufgehört, das blieb offen:',
   gateNoStop: 'ein anderer Mod hat den Stop-Hook übersprungen: nach der Antwort geprüft, nichts zurückgeschickt',
+  gateNoStopToast: 'Das Done-Gate hat Lücken gefunden, die es nicht zurückschicken konnte (ein anderer Mod hat den Stop-Hook übersprungen). Drücke f in AgentMon Live, um sie an Claude zu senden.',
   gateEarlier: 'früher in dieser Sitzung:',
   gateSent: 'an Claude zurückgegeben:',
   fableSays: text => `Fable, ein prüfendes Modell, das irren kann, sagt: ${text}`,

@@ -398,6 +398,7 @@ export const es: Strings = {
   gatePassed: 'nada abierto en la última parada',
   gateLeft: 'paró con esto aún abierto:',
   gateNoStop: 'otro mod saltó el hook Stop: revisado tras la respuesta, nada devuelto',
+  gateNoStopToast: 'El done gate encontró huecos que no pudo devolver (otro mod saltó el hook Stop). Pulsa f en AgentMon Live para enviárselos a Claude.',
   gateEarlier: 'antes en esta sesión:',
   gateSent: 'devuelto a Claude:',
   fableSays: text => `Fable, un modelo revisor que puede equivocarse, dice: ${text}`,
