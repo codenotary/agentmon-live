@@ -88,6 +88,8 @@ export type SessionRecord = {
   gaps?: Partial<Record<GapKind, number>>
   // Errors by signature (`errSig`), so one cause met in session after session shows; missing in older records.
   errs?: Record<string, number>
+  // The last call that hit each cause (`causeOf`), by its `tool_use_id`, so the transcript shows what came after; missing in older records.
+  errAt?: Record<string, string>
 }
 
 export type GapKind = 'failed' | 'stale' | 'claim' | 'todos' | 'agent' | 'fable' | 'uncovered' | 'empty' | 'dropped'
@@ -123,7 +125,10 @@ export type BenchRow = Bench & { id: string; at: number; turns: number; calls: n
 export type MemFinding = { kind: 'dupName' | 'missingIndex' | 'notIndexed' | 'staleRef' | 'tooBig' | 'dupLine' | 'longFile' | 'emphasis' | 'noMeta' | 'cutMeta'; file: string; detail: string }
 
 // The project's sessions as the store keeps them, last 30; `current` is this session's id.
-export type Learned = { current: string; sessions: SessionRecord[]; mem: MemFinding[]; bench: BenchRow[] }
+export type Learned = { current: string; sessions: SessionRecord[]; mem: MemFinding[]; bench: BenchRow[]; met?: Met }
+
+// An error of this prompt that an earlier session hit too: the call there, and that session's transcript. Never stored.
+export type Met = { cause: string; call: string; path: string; at: number }
 
 export type Insights = {
   // The main loop's turn under way, or undefined between turns; `last` the last finished one.

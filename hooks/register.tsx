@@ -630,7 +630,7 @@ export const register: Register = on => {
       noteWorkAtStart($, turn)
       blockAt = undefined
       isPassed = false
-      newPrompt()
+      await newPrompt($)
       effortByCall.clear()
       askedCalls.clear()
       const turnAt = turn.startedAt
@@ -898,7 +898,7 @@ export const register: Register = on => {
       const callKey = `${e.tool} ${brief(e)}`.trim().slice(0, 80)
       const sig = r.isError && r.deny === undefined ? errSig(head) : undefined
       const resultTokens = e.agentId === undefined && !failed ? estTokens(text) : 0
-      if (r.deny === undefined) await noteCall($, e.tool, Boolean(r.isError), head, r.isError ? 0 : estTokens(text))
+      if (r.deny === undefined) await noteCall($, e.tool, Boolean(r.isError), head, r.isError ? 0 : estTokens(text), e.tool_use_id)
       if (touched && cat === 'edit' && isMemoryPath(touched)) queueMemoryCheck($)
       const isSettingsEdit = Boolean(touched) && cat === 'edit' && /\/settings(\.local)?\.json$/.test(String(touched))
       if (isSettingsEdit) {
