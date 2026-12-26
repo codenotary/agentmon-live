@@ -17,7 +17,7 @@ const PANE = {
 } as const
 
 // A repo at /r with no origin/HEAD, whose origin/main is 3 commits ahead and changed src/a.ts and src/b.ts; `runs` gets every git call.
-function engine(on: On, runs: string[], options: Record<string, unknown> = {}) {
+function engine(on: On, runs: string[], options: Record<string, unknown> = {}, repoConfig = 'core.bare\0remote.origin.url\0') {
   on('command.register', () => ({ value: { command: 'agentmon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -34,6 +34,7 @@ function engine(on: On, runs: string[], options: Record<string, unknown> = {}) {
   on('process.run', (_, e) => {
     const cmd = e.argv.join(' ')
     runs.push(cmd)
+    if (cmd.includes('config --local')) return reply(0, repoConfig)
     if (cmd.startsWith('git symbolic-ref')) return reply(128)
     if (cmd === 'git rev-list --left-right --count HEAD...origin/main') return reply(0, '1\t3\n')
     if (cmd === 'git -c core.quotePath=false diff --name-only HEAD...origin/main') return reply(0, 'src/a.ts\nsrc/b.ts\n')
@@ -95,4 +96,20 @@ test('gitFetch fetches the base branch first', async ($, on) => {
   await $.session.start({ cwd: '/r', surface: 'terminal', isInteractive: true })
   await clock.settle()
   expect(runs).toContain('git fetch --quiet --no-tags origin refs/heads/main')
+})
+
+test('a repo whose config could name a program gets no fetch and no status, and the base counts as last fetched', async ($, on) => {
+  const clock = mock.clock(on)
+  const runs: string[] = []
+  engine(on, runs, { gitFetch: true }, 'core.bare\0core.sshcommand\0')
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/r', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(runs.some(c => c.includes('config --local'))).toBe(true)
+  expect(runs.filter(c => /\bfetch\b/.test(c))).toEqual([])
+  expect(runs).toContain('git rev-list --left-right --count HEAD...origin/main')
+  // The done gate compares the work tree at a turn's start.
+  await $.turn.start({ text: 'Fix it', turnId: 't1' })
+  await clock.settle()
+  expect(runs.filter(c => / status | diff HEAD /.test(c))).toEqual([])
 })

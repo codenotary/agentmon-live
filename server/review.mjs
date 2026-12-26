@@ -39,6 +39,13 @@ export function git(dir, args) {
   })
 }
 
+// The same list as in `hooks/git.ts`, held equal by a test: settings of a repo that name no program git could run.
+const PLAIN_CONFIG = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|hookspath)|remote\..+\.(url|pushurl|fetch|push|tagopt|prune|gh-resolved)|(branch|user)\..+|lfs\.(repositoryformatversion|.+\.(access|locksverify))|submodule\..+\.(url|active)|(commit|tag)\.gpgsign|gc\.auto|notes\.rewriteref|(pull|rebase|push|init)\.\w+)$/i
+async function isPlainRepo(dir) {
+  const out = await git(dir, ['config', '--local', '--list', '--name-only', '-z'])
+  return out !== undefined && out.split('\0').every(key => !key || PLAIN_CONFIG.test(key))
+}
+
 // One project however many worktrees: the id comes from the common git folder, so it names no path.
 export async function repoOf(cwd) {
   const out = await git(cwd, ['rev-parse', '--show-toplevel', '--git-common-dir'])
@@ -249,6 +256,7 @@ async function offLineTags(root, tags, onLine) {
 
 // The index of one project, kept while its branch stays on the same commit and its tags stay the same.
 export async function readIndex(repo, cache = new Map()) {
+  if (!(await isPlainRepo(repo.root))) return undefined
   const [at, tags] = await Promise.all([refOf(repo.root), tagsOf(repo.root)])
   if (!at) return undefined
   const key = `${at.sha} ${tags.map(t => `${t.name}=${t.commit}`).join(',')}`

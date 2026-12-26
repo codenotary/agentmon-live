@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -550,4 +550,32 @@ test('the server lists the projects its sessions work in and reads one for a tab
   assert.equal((await raw(port, `/spend/${repos[0].id}`, { headers: host })).status, 403)
   // Never through Kiro Crew's gateway, which reaches the server under /api/.
   assert.equal((await raw(port, `/api/reviews`, { headers: pass })).status, 403)
+})
+
+test('the history of a repo whose config names a program is not read, and the program does not run', { skip: !hasGit || process.platform === 'win32' }, async t => {
+  const { dir, g } = makeRepo()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const ran = join(dir, 'ran')
+  const program = join(dir, 'program.sh')
+  writeFileSync(program, `#!/bin/sh\ntouch '${ran}'\nexit 1\n`, { mode: 0o755 })
+  const repo = await repoOf(dir)
+  assert.ok(await readIndex(repo))
+  // A commit that looks signed: git starts gpg.program only for one.
+  const [head, ...message] = g(['cat-file', 'commit', 'HEAD']).split('\n\n')
+  const signed = `${head}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n aaaa\n -----END PGP SIGNATURE-----\n\n${message.join('\n\n')}\n`
+  const id = execFileSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: signed, encoding: 'utf8' }).trim()
+  g(['update-ref', 'HEAD', id])
+  g(['config', 'log.showSignature', 'true'])
+  g(['config', 'gpg.program', program])
+  g(['log', '-1', '--format=%H'])
+  assert.ok(existsSync(ran), 'the planted program never runs, so this test proves nothing')
+  rmSync(ran)
+  assert.equal(await readIndex(repo), undefined)
+  assert.ok(!existsSync(ran))
+})
+
+test('the server and the hooks hold the same list of harmless git settings', () => {
+  const list = file => readFileSync(join(HERE, file), 'utf8').match(/^const PLAIN_CONFIG = .+$/m)?.[0]
+  assert.ok(list('../../hooks/git.ts'))
+  assert.equal(list('../../server/review.mjs'), list('../../hooks/git.ts'))
 })
