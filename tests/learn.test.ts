@@ -761,3 +761,13 @@ test('the Review page gets each session as counts only, under a name that hides 
   expect(workName('D:/development/agentmon-live')).toBe(workName('D:/development/agentmon-live'))
   expect(workName('D:/development/agentmon-live')).not.toBe(workName('D:/development/agentmon-livf'))
 })
+
+test('the cause is the error itself, not the source line printed above it', () => {
+  const node = "Exit code 1\n/srv/build.js:4\nif (!existsSync('a.json')) throw new Error('Region table is missing')\n                           ^\n\nError: Region table is missing\n    at Object.<anonymous> (/srv/build.js:4:136)"
+  expect(causeOf(node)).toBe('Error: Region table is missing')
+  const python = 'Traceback (most recent call last):\n  File "/srv/a.py", line 3, in <module>\n    raise ValueError("unknown region")\nValueError: unknown region code'
+  expect(causeOf(python)).toBe('ValueError: unknown region code')
+  expect(causeOf('src/a.ts:12\nerror TS2304: cannot find name foobar')).toBe('error TS#: cannot find name foobar')
+  // `python -c` has no source line to print.
+  expect(causeOf('Traceback (most recent call last):\n  File "<string>", line 1, in error\nModuleNotFoundError: No module named \'docx\'')).toBe("ModuleNotFoundError: No module named 'docx'")
+})

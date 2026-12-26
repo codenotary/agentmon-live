@@ -114,3 +114,19 @@ test('a quote that closes a search pattern does not uncover the secret after it'
   expect(mask('copy --token-file "C:\\keys\\" --password "hunter two" x')).not.toContain('hunter')
   expect(hasSecret(`Bash(grep 'token:' "$F" && DB_PASS='${['hunter4f9', 'a8c7d'].join('')}')`)).toBe(true)
 })
+
+test('a value in escaped quotes is masked, inside a double-quoted string', () => {
+  expect(mask('curl -d "{\\"password\\": \\"hunter two\\", \\"user\\": \\"joe\\"}" x')).toBe('curl -d "{\\"password\\": \\"***\\", \\"user\\": \\"joe\\"}" x')
+  for (const sep of ['=', ' ']) expect(mask(`bash -c "tool --password${sep}\\"hunter two\\" -x"`)).toMatch(/^bash -c "tool --password[= ]\*\*\*[^a-z]* -x"$/)
+  expect(mask('"{\\\\\\"accessToken\\\\\\": \\\\\\"hunter two\\\\\\"}"')).toBe('"{\\\\\\"accessToken\\\\\\": \\\\\\"***\\\\\\"}"')
+  expect(mask('"{\\"token\\": \\"one\\\\\\"two three\\"} x"')).not.toMatch(/one|two/)
+  expect(mask('"{\\"token\\": \\"hunter two')).toBe('"{\\"token\\": \\"***')
+  for (const s of ['echo "tests passed \\"all of them\\""', '"{\\"token\\": \\"\\", \\"name\\": \\"x\\"}"', '"{\\"sortKey\\": 1, \\"name\\": \\"x\\"}"']) expect(mask(s)).toBe(s)
+  expect(hasSecret(`curl -d "{\\"password\\": \\"${['hunter4f9', 'a8c7d'].join('')}\\"}"`)).toBe(true)
+  // An escaped quote inside the value never ends it, also with an apostrophe after it.
+  for (const s of ['"{\\"token\\": \\"one\\\\\\"two it\'s three\\"} x"', '"{\\"token\\": \\"one\\\\\\"two three']) expect(mask(s)).not.toMatch(/one|two|three/)
+  // The outer string ends before the value does: what comes after must not be paired with it.
+  expect(mask('grep "token=\\"x" f; DB_PASS="hunter two" sh -c "echo \\"a\\""')).not.toContain('hunter')
+  expect(mask('echo "token=\\"x"; sh -c "y \\"DB_PASS=hunter2"')).not.toContain('hunter')
+  expect(hasSecret('sh -c "KEY_FILE=\\"/etc/ssl/server2024.pem\\" run"')).toBe(false)
+})
