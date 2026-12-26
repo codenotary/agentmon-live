@@ -523,7 +523,7 @@ test('the older error items leave out lines that hide characters too, live and f
     const use = line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash' }] } })
     const read = parseTranscript('s', [use, line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: `Exit code 1\n${bad}\nsee the log` }] } })].join('\n'))
     for (const r of [live, read]) {
-      expect(r.tools.Bash).toMatchObject({ errors: 1, lastErr: 'Exit code 1 see the log' })
+      expect(r.tools.Bash).toMatchObject({ errors: 1, lastErr: 'Exit code 1' })
       expect(r.errs).toEqual({})
     }
   }
@@ -532,6 +532,21 @@ test('the older error items leave out lines that hide characters too, live and f
   const key = newRecord('k', 0)
   tally(key, 'Bash', true, '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\nbad key', 0)
   expect(key.tools.Bash?.lastErr).not.toContain('MII')
+})
+
+test('a key whose header is disguised leaves nothing of its body, and one over two lines is masked', () => {
+  for (const head of ['\u001b[36mkey:\u001b[0m -----BEGIN PRIVATE KEY-----', '-----BEGIN\u200b PRIVATE KEY-----', '### \u200b-----BEGIN PRIVATE KEY-----']) {
+    const r = newRecord('k', 0)
+    tally(r, 'Bash', true, `${head}\nMIIabcdefSECRET\n-----END PRIVATE KEY-----`, 0)
+    expect(JSON.stringify(r)).not.toContain('MII')
+  }
+  expect(String(errSig('### password:\nhunter2secret9'))).not.toContain('hunter2')
+})
+
+test('only the start of a long error line is read: trimming slows with the square of its length', () => {
+  const r = newRecord('s', 0)
+  tally(r, 'Bash', true, `Error: x${' '.repeat(200_000)}y`, 0)
+  expect(r.tools.Bash?.lastErr).toBe('Error: x')
 })
 
 test('a recurring error goes into its draft as fenced data', () => {

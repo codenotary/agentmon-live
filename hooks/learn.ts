@@ -112,22 +112,30 @@ function shownLine(line: string): string | undefined {
   return HIDDEN.test(plain) ? undefined : mask(plain)
 }
 
-// Masked after the lines are joined: a private key spans several.
+// Error text read this far, and a line this far: a transcript's can run to megabytes, and `EDGE_COLOUR` is slow on long runs of spaces.
+const ERROR_CHARS = 8000
+const LINE_CHARS = 1000
+
+// The lines of an error up to the first that hides characters: that one may be the disguised header of a key that follows. Masked whole first, since a secret can span lines.
+function errorLines(text: string): string[] {
+  const lines = mask(text.slice(0, ERROR_CHARS)).split('\n').map(l => l.slice(0, LINE_CHARS).replace(EDGE_COLOUR, '').replace(/\t/g, ' '))
+  const end = lines.findIndex(l => HIDDEN.test(l))
+  return (end < 0 ? lines : lines.slice(0, end)).filter(l => l)
+}
+
 function lastErrOf(text: string): string | undefined {
-  const lines = text.split('\n').map(l => l.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')).filter(l => l && !HIDDEN.test(l))
-  return mask(lines.join(' ').replace(/\s+/g, ' ')).slice(0, 120) || undefined
+  return mask(errorLines(text).join(' ').replace(/\s+/g, ' ')).slice(0, 120).trim() || undefined
 }
 
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
 export function errSig(text: string): string | undefined {
-  const [first = '', next] = text.split('\n').map(l => l.replace(EDGE_COLOUR, '')).filter(l => l)
+  const [first = '', next] = errorLines(text)
   // A failed shell command opens with `Exit code N` whatever the cause: its first output line tells the causes apart.
   const code = first.match(/^Exit code (\d+)$/)
   // A markdown heading (`### Error` from Playwright MCP) names no cause either.
   const line = code || /^#{1,6}\s/.test(first) ? next : first
   if (!line || REJECTED.test(line)) return undefined
-  const shown = shownLine(line)
-  return shown && (code ? `exit ${code[1]}: ` : '') + bare(shown)
+  return (code ? `exit ${code[1]}: ` : '') + bare(line)
 }
 
 const bare = (line: string) => line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
