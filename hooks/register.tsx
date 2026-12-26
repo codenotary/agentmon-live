@@ -17,6 +17,7 @@ import { build, checkRelease, refreshBase, watchBase } from './release'
 import { category, clean, labelOf, tallies } from './label'
 import { errSig } from './learn'
 import { benchCommand, isMemoryPath, learnCommand, memoryCommand, newPrompt, noteCall, noteCompact, noteGaps, queueMemoryCheck, saveTurn, startLearning } from './learning'
+import { handoffCommand } from './handoff'
 import { notify } from './notify'
 import { brief, describe, dirAfter, errorHead, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
 import { LANGUAGES } from './i18n'
@@ -400,7 +401,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'agentmon',
       description: t.commandDescription,
-      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|review|learn|memory|debug]`,
+      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|review|handoff|learn|memory|debug]`,
     })
     cwd = e.cwd
     turn.root = cwd
@@ -528,6 +529,7 @@ export const register: Register = on => {
     if (arg === 'learn' || arg.startsWith('learn ')) return { text: await learnCommand($, arg.slice(5).trim()) }
     if (arg === 'memory') return { text: await memoryCommand($) }
     if (arg === 'bench') return { text: await benchCommand($) }
+    if (arg === 'handoff') return { text: await handoffCommand($, turn, isTurnLive ? undefined : lastAnswer) }
     if (arg === 'debug') return { text: t.debugLog(debugPath()) }
     // Details from the prompt, so a script reaches it without focusing the pane.
     if (arg === 'details') {
