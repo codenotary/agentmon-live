@@ -495,13 +495,22 @@ test('an error goes into the drafted prompt as fenced data, with nothing hidden 
   expect(cause).not.toMatch(/[\u0000-\u001f\u200b\u2028\u202e]/)
   // Tags, variation selectors, joiners and fillers show nothing and can spell out text.
   expect(causeOf('Error: cannot\topen\u{e0049}\u{e0067}\u{e0100}\ufe0f\u200d\u00ad\u3164 the file')).toBe('Error: cannot open the file')
-  // Taken out before masking, so a hidden character cannot split a secret.
-  expect(causeOf('Error: login denied, password=hunter2\u{e0020}secret9')).not.toContain('secret9')
+  // Neither glued to the word before it nor split by a hidden character does a secret get past the mask.
+  const token = `ghp_${'aB3'.repeat(12)}`
+  for (const c of ['\r', '\u2028', '\u200b', '\u{e0020}', '\u001b[31m', '\u001b[0;1m']) {
+    expect(String(causeOf(`Error: login failed${c}${token}`))).not.toContain('aB')
+    expect(String(causeOf(`Error: login failed ${token.slice(0, 9)}${c === '\r' || c === '\u2028' ? '' : c}${token.slice(9)}`))).not.toContain('aB')
+    expect(String(causeOf(`Error: login denied, password=hunter2${c}`))).not.toContain('hunter')
+  }
+  expect(String(causeOf('Error: login denied, password=hunter2\u{e0020}secret9'))).not.toContain('secret9')
   for (const l of Object.values(LEARN)) {
     const prompt = l.promptMet(cause, 'toolu_1', '/h/s1.jsonl')
     expect(prompt).toContain(fenced(cause))
     expect(prompt.split('```').length).toBe(3)
   }
+  // A plain secret is masked and the line still counts; a coloured error without one does too.
+  expect(causeOf('Error: login denied, password=hunter2secret9')).toContain('***')
+  expect(causeOf('\u001b[31mError: Cannot find module x-y\u001b[0m\r')).toBe('Error: Cannot find module x-y')
 })
 
 test('a transcript keeps the last call of each cause, and only of tools that run code', () => {

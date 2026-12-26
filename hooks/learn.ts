@@ -121,7 +121,17 @@ const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Com
 // A permission or a hook stopped the call: nothing ran.
 const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
 // Every character that shows nothing, so a drafted prompt holds no text the person cannot see; stricter than `CONTROL_OR_BIDI`, which leaves emoji whole.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/gu
+const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu
+const ESCAPE = '\u001b'
+// Colour codes, and the control characters and line ends a terminal acts on.
+const CONTROL = new RegExp(`${ESCAPE}\\[[\\d;?]*[A-Za-z]|[\\p{Cc}\\p{Zl}\\p{Zp}]`, 'gu')
+// Hidden characters can split a secret or glue it to a word, past the mask: such a line is left out whole when any reading of it holds one.
+function visible(line: string): string | undefined {
+  const plain = line.replace(/\t/g, ' ').trim()
+  const [spaced, joined] = [' ', ''].map(gap => plain.replace(CONTROL, gap).replace(HIDDEN, '').trim()) as [string, string]
+  if (spaced === plain) return mask(plain)
+  return [plain, spaced, joined].some(l => mask(l) !== l) ? undefined : spaced
+}
 const MAX_CAUSE_LINE = 400
 const MIN_CAUSE_LETTERS = 12
 
@@ -130,7 +140,8 @@ const MIN_CAUSE_LETTERS = 12
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
   const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const cause = line && bare(mask(line.replace(HIDDEN, c => (c === '\t' ? ' ' : '')).trim()))
+  const shown = line && visible(line)
+  const cause = shown && bare(shown)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }
