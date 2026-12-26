@@ -10,7 +10,7 @@ type On = Parameters<TestBody>[1]
 
 // Sessions side by side: one disk for all of them, `s.id` says whose turn it is.
 function sessions(on: On) {
-  const s = { id: 'one', committedAt: 0, isRepo: true, disk: new Map<string, string>(), toasts: [] as string[] }
+  const s = { id: 'one', committedAt: 0, isRepo: true, config: 'core.bare\0remote.origin.url\0notes.rewriteref\0', logs: 0, disk: new Map<string, string>(), toasts: [] as string[] }
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
   on('fs.read', (_, e) => {
     if (e.path.endsWith('/settings.json')) return { value: settingsWith({ web: 'off', advisorMode: 'off' }) }
@@ -22,7 +22,11 @@ function sessions(on: On) {
     if (e.path.includes('/edits/')) s.disk.set(e.path, e.text)
     return { value: undefined }
   })
-  on('process.run', (_, e) => ({ value: { exitCode: s.isRepo && e.argv.includes('--format=%ct') ? 0 : 128, stdout: s.committedAt ? `${s.committedAt / 1000}\n` : '', stderr: '' } }) as never)
+  on('process.run', (_, e) => {
+    if (e.argv.includes('--local')) return { value: { exitCode: s.isRepo ? 0 : 128, stdout: s.config, stderr: '' } } as never
+    if (e.argv.includes('--format=%ct')) s.logs += 1
+    return ({ value: { exitCode: s.isRepo && e.argv.includes('--format=%ct') ? 0 : 128, stdout: s.committedAt ? `${s.committedAt / 1000}\n` : '', stderr: '' } }) as never
+  })
   on('session.id', () => ({ value: s.id }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }) as never)
@@ -143,6 +147,20 @@ test('no warning where git cannot answer, such as a memory file outside a repo',
   s.id = 'two'
   await clock.advance(1000)
   await edit($, clock, '/home/me/.claude/memory/MEMORY.md')
+  expect(s.toasts).toEqual([])
+})
+
+test('git log does not run in a repo whose config could name a program', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = sessions(on)
+  await clock.advance(1_000_000)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await edit($, clock)
+  s.config = 'core.bare\0log.showsignature\0gpg.program\0'
+  s.id = 'two'
+  await clock.advance(1000)
+  await edit($, clock)
+  expect(s.logs).toBe(0)
   expect(s.toasts).toEqual([])
 })
 

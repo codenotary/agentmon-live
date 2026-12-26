@@ -2,6 +2,7 @@ import { atom, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
 import { shortPath } from './format'
+import { isPlainRepo } from './git'
 import { CLASH_MS } from './insights'
 import { workName } from './learning'
 import { cfg, INIT } from './state'
@@ -26,9 +27,10 @@ async function load<T>($: EngineInterface, file: string): Promise<Record<string,
 
 const isRecent = (at: unknown, now: number) => typeof at === 'number' && now - at < CLASH_MS
 
-// The other session's edit is in no commit yet. Where git cannot answer there is no warning: the drafted check needs `git diff`.
+// The other session's edit is in no commit yet. Where git cannot answer, or its config is not safe to run it with, there is no warning: the drafted check needs `git diff`.
 async function isUncommitted($: EngineInterface, path: string, at: number): Promise<boolean> {
   const dir = path.replace(/[\\/][^\\/]*$/, '') || '/'
+  if (!(await isPlainRepo($, dir).catch(() => false))) return false
   const r = await $.process.run(['git', '--no-optional-locks', 'log', '-1', '--format=%ct', '--', path], { cwd: dir, timeoutMs: 3000 }).catch(() => undefined)
   // A file in no commit prints nothing, which counts as time 0.
   return r?.exitCode === 0 && Number(r.stdout.trim()) * 1000 + 999 < at

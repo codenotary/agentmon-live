@@ -347,7 +347,7 @@ packages/core/**  packages/core  full min=20 # shared code: the whole suite
 
 When this session edits a file that another open session edited too, a toast says so, once per file and other session, and Focus shows a red **clash** item with the time of that edit. `i` drafts a request to run `git diff` on the file and check that both sessions' changes are there and fit together. Nothing is held up: the edit goes through.
 
-- **No warning** when the other session has ended, when the file was committed after its edit, when that edit is more than two hours old, or when the file is in no git project or in one without a first commit. A session whose terminal was killed counts as open for those two hours.
+- **No warning** when the other session has ended, when the file was committed after its edit, when that edit is more than two hours old, or when the file is in no git project or in one without a first commit. Also none in a repo whose own git config has settings AgentMon does not know to be harmless, as such a setting can make git run a program. A session whose terminal was killed counts as open for those two hours.
 - **The first session** hears of it at its own next edit of the file, if the other one is still open.
 - **The item stays** for up to two hours after the other session's edit, also once that is committed. `x` puts it away; another session on the same file brings a new one.
 - **Not seen:** edits made by shell commands, and the same file under two paths, such as a symlink. Two worktrees hold different files, so they never clash.
