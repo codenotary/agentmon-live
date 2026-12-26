@@ -81,3 +81,14 @@ export function noteEnd($: EngineInterface, id: string): Promise<void> {
     await $.fs.write(file, JSON.stringify({ ...Object.fromEntries(kept), [id]: now }))
   })
 }
+
+// A resumed session is open again, with the edits it made before.
+export function noteStart($: EngineInterface, id: string): Promise<void> {
+  return inTurn(async () => {
+    const dir = await folder($)
+    if (!dir) return
+    const file = `${dir}/${ENDED}.json`
+    const { [id]: endedAt, ...rest } = await load<number>($, file)
+    if (endedAt !== undefined) await $.fs.write(file, JSON.stringify(rest))
+  })
+}

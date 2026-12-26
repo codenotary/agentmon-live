@@ -5,7 +5,7 @@ import type { Actor, Card, Check, CheckKind, Files, Insights, LogLine, Task, Tur
 import { addNote } from './advisor'
 import { shellChanges } from './git'
 import { isDoc, parseTestRules, testCfg } from './gate'
-import { noteClash, noteEnd } from './clash'
+import { noteClash, noteEnd, noteStart } from './clash'
 import { book, newClock, snapshot } from './clock'
 import { EDIT_TOOLS } from './bench'
 import { attentionFor, benchPrompt, checkNow, MIN_TOOLS_FOR_DONE_CHECK, noteShellEdit, noteTestEdit, noteTestRun, noteWorkAtStart, openGaps, resetTurn } from './done'
@@ -1203,6 +1203,7 @@ export const register: Register = on => {
     if (what) await addLog($, { who: t.mainSession, what, result: '' })
     // `/clear` and a resume inside the process bring another session with no session.start: the last one's turn, answer and record must not go on as this one's.
     const id = await $.session.id().catch(() => undefined)
+    if (id !== undefined) void noteStart($, id).catch(() => undefined)
     if (sessionId !== undefined && id !== undefined && id !== sessionId) {
       sessionId = id
       resetCostAlert()
