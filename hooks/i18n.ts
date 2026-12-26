@@ -520,7 +520,7 @@ const en = {
     reread: 're-read',
     editedOften: 'edited',
     modelSwitches: (n: number) => `${n}× model or effort changed`,
-    tag: { tests: 'tests', slow: 'slow', silent: 'quiet', loop: 'loop', context: 'context', big: 'big', reread: 're-read', churn: 'churn', wait: 'waiting', cache: 'cache', switches: 'switching', sink: 'time', mcp: 'mcp', size: 'size', pace: 'pace', cold: 'cold', peak: 'peak', docs: 'docs', fresh: 'new task', redo: 'redo', model: 'model', base: 'base', secret: 'secret', cost: 'cost' },
+    tag: { clash: 'clash', tests: 'tests', slow: 'slow', silent: 'quiet', loop: 'loop', context: 'context', big: 'big', reread: 're-read', churn: 'churn', wait: 'waiting', cache: 'cache', switches: 'switching', sink: 'time', mcp: 'mcp', size: 'size', pace: 'pace', cold: 'cold', peak: 'peak', docs: 'docs', fresh: 'new task', redo: 'redo', model: 'model', base: 'base', secret: 'secret', cost: 'cost' },
     slow: (tool: string, what: string, d: string, usual?: string) => `${tool} ${what} running ${d}${usual ? ` · usually ${usual}` : ''}`,
     silent: (type: string, d: string, tools: number) => `${type} quiet for ${d} · ${tools} tools so far`,
     loop: (n: number, what: string) => `failed ${n}× in a row: ${what}`,
@@ -556,6 +556,10 @@ const en = {
     promptPace: (win: string, fullIn: string) => `At this pace the ${win} usage window runs out in about ${fullIn}, before it resets. Finish the step in progress, start no new subagents, and say what is done and what is left.`,
     docs: (files: string) => `read docs (${files}) and changed code · where they disagree, the existing code's conventions win`,
     promptDocs: (files: string) => `Where the documentation (${files}) and the existing code disagree, follow the conventions in the existing code. In your reply, list each inconsistency you found between the documentation and the code.`,
+    clash: (file: string, time: string) => `another session edited ${file} at ${time}, uncommitted when this one edited it · check that both changes are there`,
+    promptClash: (path: string, id: string, time: string) =>
+      `Another session (${id}) edited ${path} at ${time}, before this session edited it, and had not committed that. Run git diff on the file and compare it with what this session changed. Say whether both sessions' changes are there and fit together; change nothing yet.`,
+    clashToast: (file: string) => `AgentMon Live: another open session is editing ${file} too`,
     baseBehind: (base: string, n: number) => `${base} moved ${n} commits ahead of this branch · none touch files edited here`,
     baseOverlap: (base: string, n: number, files: string) => `${base} moved ${n} commits and changed files edited here: ${files} · rebase before more edits`,
     promptBase: (base: string, n: number, files: string) =>

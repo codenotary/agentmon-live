@@ -16,6 +16,8 @@ export const BIG_RESULT_TOKENS = 10_000
 export const BIG_RECENT_MS = 10 * 60_000
 export const REREADS = 3
 export const CHURN_EDITS = 6
+// How long another session's edit of a file counts as work side by side.
+export const CLASH_MS = 2 * 3_600_000
 export const WAIT_SHARE = 0.3
 export const WAIT_MIN_MS = 30_000
 export const LOW_CACHE = 0.4
@@ -380,6 +382,12 @@ export function focusList({ ins, doing, agents, percent, window, tokens, usd, no
 
   if (last?.isNewTask) {
     out.push({ key: `fresh:${last.startedAt}`, score: 34, tag: t.tag.fresh, color: 'blue', text: t.fresh(kilo(last.ctxStart ?? 0)) })
+  }
+
+  for (const [path, c] of Object.entries(ins.clashes ?? {})) {
+    if (now - c.at >= CLASH_MS) continue
+    const time = clockTime(c.at)
+    out.push({ key: `clash:${path}:${c.id}`, score: 72, tag: t.tag.clash, color: 'red', text: t.clash(shortPath(path), time), prompt: t.promptClash(path, c.id, time) })
   }
 
   // The base branch moved; where it changed files edited here, a rebase will meet them.

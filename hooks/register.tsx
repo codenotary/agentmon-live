@@ -5,6 +5,7 @@ import type { Actor, Card, Check, CheckKind, Files, Insights, LogLine, Task, Tur
 import { addNote } from './advisor'
 import { shellChanges } from './git'
 import { isDoc, parseTestRules, testCfg } from './gate'
+import { noteClash, noteEnd } from './clash'
 import { book, newClock, snapshot } from './clock'
 import { EDIT_TOOLS } from './bench'
 import { attentionFor, benchPrompt, checkNow, MIN_TOOLS_FOR_DONE_CHECK, noteShellEdit, noteTestEdit, noteTestRun, noteWorkAtStart, openGaps, resetTurn } from './done'
@@ -480,7 +481,7 @@ export const register: Register = on => {
   // Plan-window readings, kept for their pace; a new `resetsAt` is a new window.
   on('session.end', async ($, e, next) => {
     const r = await next(e)
-    await stopWeb($, e.sessionId).catch(() => undefined)
+    await Promise.all([stopWeb($, e.sessionId), noteEnd($, e.sessionId)].map(p => p.catch(() => undefined)))
     cfg.feedbackDraft = undefined
     // After `/clear` no session.start follows, and a closed pane's button must come back.
     $.ui.invalidate('ui.render')
@@ -885,6 +886,7 @@ export const register: Register = on => {
         }
         if (weakened && touched === testFile) await noteTestEdit($, turn, touched, weakened, at)
       }
+      if (touched && cat === 'edit') void noteClash($, touched, at).catch(() => undefined)
       if (sameTurn && r.deny === undefined && scopes.length > 0) await noteTestRun($, turn)
       // Project docs only: not memory files, files outside the project, or .txt (requirements.txt, CMakeLists.txt).
       if (touched && cat === 'read' && isDoc(touched) && !/\.txt$/i.test(touched) && !isMemoryPath(touched) && relPath(touched, cwd) !== undefined && e.agentId === undefined && sameTurn) turn.docs.add(touched)
