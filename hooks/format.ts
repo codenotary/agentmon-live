@@ -63,6 +63,8 @@ const FLAG_SECRET = /(\s(?:-u\s*|--user[=\s]\s*)[^\s:"']+:)[^\s"']+|(\b(?:mysql|
 const BARE_BEARER = /\b(Bearer)\s+[\w.~+/-]{8,}=*/gi
 // A PEM private key spans lines: masked whole, up to its END line or the end of the text.
 const PRIVATE_KEY = /(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]*?(?:-----END[^\n]*|$)/g
+// A value in escaped quotes, as in JSON inside a double-quoted string: `-d "{\"token\": \"x\"}"`. Before FLAG_SECRET, which would take the backslash for the value. A bare quote before the closing one ends the outer string, so the rest of the line goes.
+const ESCAPED_VALUE = /((?:(?<![a-z])(?:api[_-]?key|token|secret|key|password|passwd|pwd|bearer|authorization)[\w-]{0,40}|(?:password|passwd|pass(?:phrase)?|secret|token|api_?key|credentials?|private_?key)(?![\w-]))(?:(?:\\+["'])?\s*[=:]\s*|\s+))(\\+["'])(?!\s|["']|\2)(?:(?:(?!(?<!\\)(?:\2|["']))[^\n])+(\2)|[^\n]+)/gi
 // The steps below fill gaps the named patterns above leave. Those stay as they are, so what they hide stays hidden.
 // A secret's name with another one as its value (`secrets:` above `token: x`): that one's value goes with it. Not a value that holds a secret's name: what follows would lose it.
 const NESTED_NAME = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}["']?\s*[=:]\s*)(?:(?:["'](?=[\w-]{1,99}["']))?(?=[\w-]{0,40}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature))[\w-]{1,99}["']?\s*[=:](?:\s+|(?=["']))){1,3}(?:(["'])(?!\s|[^"'\n]{0,200}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b))[^"'\n]{1,200}(?<![=:\s])\2|(?![^\s"']*(?:["']|key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b|basic\b))[^\s"']+)/gi
@@ -88,6 +90,7 @@ export function mask(s: string): string {
     .replace(PRIVATE_KEY, '$1***')
     .replace(URL_CREDENTIALS, '://$1:***@')
     .replace(URL_TOKEN, '://***@')
+    .replace(ESCAPED_VALUE, '$1$2***$3')
     .replace(FLAG_SECRET, (_, user, mysql, flag, cookie) => `${user ?? mysql ?? flag ?? cookie}***`)
     .replace(NESTED_NAME, '$1$2***$2')
     .replace(ESCAPED_QUOTE, '$1$2***')
@@ -100,7 +103,7 @@ export function mask(s: string): string {
 
 const isLiteral = (m: string) => !/[$*<{]/.test(m)
 // `KEY_FILE=/etc/ssl/server2024.pem` names a file, not a key.
-const isPath = (m: string) => /[=:\s]["']?(?:~|\.{0,2}\/)/.test(m)
+const isPath = (m: string) => /[=:\s](?:\\*["'])?(?:~|\.{0,2}\/)/.test(m)
 const looksRandom = (m: string) => (m.match(/[^\s"'=:]{12,}/g) ?? []).some(run => /\d/.test(run))
 
 // shortcut: a named secret counts only with a 12+ character value that has a digit, so a short password is missed; upgrade when those show up in settings.
@@ -109,7 +112,7 @@ export function hasSecret(s: string): boolean {
   return [SECRET_SHAPE, PRIVATE_KEY].some(re => hits(re).length > 0)
     || hits(URL_CREDENTIALS).some(isLiteral)
     || hits(URL_TOKEN).some(looksRandom)
-    || [SECRET_NAME, PREFIXED_SECRET, FLAG_SECRET, BARE_BEARER, NESTED_NAME, ESCAPED_QUOTE, LONG_QUOTED].some(re => hits(re).some(m => isLiteral(m) && !isPath(m) && looksRandom(m)))
+    || [SECRET_NAME, PREFIXED_SECRET, FLAG_SECRET, BARE_BEARER, NESTED_NAME, ESCAPED_QUOTE, LONG_QUOTED, ESCAPED_VALUE].some(re => hits(re).some(m => isLiteral(m) && !isPath(m) && looksRandom(m)))
 }
 
 // What a row shows for a call: its short name, else its raw text.
