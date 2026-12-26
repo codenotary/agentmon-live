@@ -4,7 +4,6 @@ import type { Entry } from './bench'
 import { kilo, mask } from './format'
 import { BIG_RESULT_TOKENS, bump, estTokens, median, p90 } from './insights'
 import type { Insight } from './insights'
-import { CONTROL_OR_BIDI } from './label'
 import { LEARN } from './learn-strings'
 import { cfg } from './state'
 
@@ -121,6 +120,8 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
 const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+// Every character that shows nothing, so a drafted prompt holds no text the person cannot see; stricter than `CONTROL_OR_BIDI`, which leaves emoji whole.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/gu
 const MAX_CAUSE_LINE = 400
 const MIN_CAUSE_LETTERS = 12
 
@@ -129,7 +130,7 @@ const MIN_CAUSE_LETTERS = 12
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
   const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const cause = line && bare(mask(line.replace(CONTROL_OR_BIDI, ' ').trim()))
+  const cause = line && bare(mask(line.replace(HIDDEN, c => (c === '\t' ? ' ' : '')).trim()))
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }
