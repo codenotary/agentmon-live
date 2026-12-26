@@ -91,7 +91,7 @@ export const es: Strings = {
       reviewAll: 'Todo el historial',
       reviewNone: 'Aún no hay ningún proyecto git. Esta página lista los proyectos en los que trabajan tus sesiones.',
       reviewLoading: 'Leyendo el historial del proyecto…',
-      reviewFailed: 'No se pudo leer el historial del proyecto. El repaso solo se abre en este ordenador, no a través de Kiro Crew.',
+      reviewFailed: 'No se pudo leer el historial del proyecto. AgentMon no lee un repositorio cuya configuración de git tiene ajustes que no reconoce como inofensivos. El repaso solo se abre en este ordenador, no a través de Kiro Crew.',
       reviewStats: '{prs} pull requests · {commits} commits más · {releases} versiones',
       reviewRoutine: '{n} commits rutinarios ocultos: cambios de versión y fusiones de la rama base.',
       reviewChanges: 'Cambios',

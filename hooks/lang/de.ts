@@ -91,7 +91,7 @@ export const de: Strings = {
       reviewAll: 'Gesamte Historie',
       reviewNone: 'Noch kein Git-Projekt. Diese Seite listet die Projekte, in denen deine Sitzungen arbeiten.',
       reviewLoading: 'Projekthistorie wird gelesen…',
-      reviewFailed: 'Die Projekthistorie ließ sich nicht lesen. Der Rückblick öffnet sich nur auf diesem Rechner, nicht über Kiro Crew.',
+      reviewFailed: 'Die Projekthistorie ließ sich nicht lesen. AgentMon liest kein Repo, dessen eigene Git-Konfiguration Einstellungen hat, die es nicht als harmlos kennt. Der Rückblick öffnet sich nur auf diesem Rechner, nicht über Kiro Crew.',
       reviewStats: '{prs} Pull Requests · {commits} weitere Commits · {releases} Releases',
       reviewRoutine: '{n} Routine-Commits ausgeblendet: Versionssprünge und Merges des Basis-Branches.',
       reviewChanges: 'Änderungen',

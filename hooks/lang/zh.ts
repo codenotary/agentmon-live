@@ -91,7 +91,7 @@ export const zh: Strings = {
       reviewAll: '全部历史',
       reviewNone: '还没有 git 项目。此页面列出你的会话所在的项目。',
       reviewLoading: '正在读取项目历史…',
-      reviewFailed: '无法读取项目历史。回顾页面只能在这台电脑上打开,不能通过 Kiro Crew 打开。',
+      reviewFailed: '无法读取项目历史。如果仓库自身的 git 配置中有 AgentMon 无法确认无害的设置，它不会读取该仓库。回顾页面只能在这台电脑上打开,不能通过 Kiro Crew 打开。',
       reviewStats: '{prs} 个拉取请求 · {commits} 个其他提交 · {releases} 个版本',
       reviewRoutine: '已折叠 {n} 个例行提交:版本号更新和基础分支的合并。',
       reviewChanges: '变更',

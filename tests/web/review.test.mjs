@@ -253,11 +253,11 @@ test('GitHub is asked once per ten minutes per project, and never when it is off
   const before = process.env.AGENTMON_REVIEW_GITHUB
   process.env.AGENTMON_REVIEW_GITHUB = 'off'
   const index = { repo: { id: 'a', url: 'https://github.com/acme/widget' } }
-  assert.equal(await github(index, tmpdir()), undefined)
-  const first = github(index, tmpdir())
+  assert.equal(await github(index), undefined)
+  const first = github(index)
   t = 60_000
-  assert.equal(github(index, tmpdir()), first)
-  assert.equal(await github({ repo: { id: 'b', url: 'https://gitlab.com/a/b' } }, tmpdir()), undefined)
+  assert.equal(github(index), first)
+  assert.equal(await github({ repo: { id: 'b', url: 'https://gitlab.com/a/b' } }), undefined)
   if (before === undefined) delete process.env.AGENTMON_REVIEW_GITHUB
   else process.env.AGENTMON_REVIEW_GITHUB = before
 })
@@ -572,6 +572,15 @@ test('the history of a repo whose config names a program is not read, and the pr
   rmSync(ran)
   assert.equal(await readIndex(repo), undefined)
   assert.ok(!existsSync(ran))
+})
+
+test('a submodule and a repo with unquoted paths keep their history', { skip: !hasGit }, async t => {
+  const { dir, g } = makeRepo()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  g(['config', 'core.quotepath', 'false'])
+  // As git sets it in a submodule.
+  g(['config', 'core.worktree', '..'])
+  assert.ok(await readIndex(await repoOf(dir)))
 })
 
 test('the server and the hooks hold the same list of harmless git settings', () => {

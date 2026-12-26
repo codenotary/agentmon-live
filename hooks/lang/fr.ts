@@ -91,7 +91,7 @@ export const fr: Strings = {
       reviewAll: 'Tout l’historique',
       reviewNone: 'Aucun projet git pour l’instant. Cette page liste les projets où travaillent vos sessions.',
       reviewLoading: 'Lecture de l’historique du projet…',
-      reviewFailed: 'L’historique du projet n’a pas pu être lu. Le bilan s’ouvre seulement sur cet ordinateur, pas via Kiro Crew.',
+      reviewFailed: 'L’historique du projet n’a pas pu être lu. AgentMon ne lit pas un dépôt dont la configuration git contient des réglages qu’il ne sait pas inoffensifs. Le bilan s’ouvre seulement sur cet ordinateur, pas via Kiro Crew.',
       reviewStats: '{prs} pull requests · {commits} autres commits · {releases} versions',
       reviewRoutine: '{n} commits de routine masqués : changements de version et fusions de la branche de base.',
       reviewChanges: 'Changements',

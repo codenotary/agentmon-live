@@ -95,7 +95,20 @@ test('gitFetch fetches the base branch first', async ($, on) => {
   engine(on, runs, { gitFetch: true })
   await $.session.start({ cwd: '/r', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  expect(runs).toContain('git fetch --quiet --no-tags origin refs/heads/main')
+  expect(runs).toContain('git fetch --no-recurse-submodules --quiet --no-tags origin refs/heads/main')
+})
+
+test('the done gate never enters a submodule: its config is not the one checked', async ($, on) => {
+  const clock = mock.clock(on)
+  const runs: string[] = []
+  engine(on, runs)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/r', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'Fix it', turnId: 't1' })
+  await clock.settle()
+  const calls = runs.filter(c => / status | diff HEAD /.test(c))
+  expect(calls.length).toBe(2)
+  expect(calls.filter(c => !c.includes('--ignore-submodules=all'))).toEqual([])
 })
 
 test('a repo whose config could name a program gets no fetch and no status, and the base counts as last fetched', async ($, on) => {

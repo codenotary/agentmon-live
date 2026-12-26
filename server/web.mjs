@@ -265,13 +265,13 @@ function serve(port, fixture, isOpen) {
     const index = await readIndex(repo, indexes)
     if (!index) return reply(res, 404, 'text/plain', 'no history')
     if (path.startsWith('/spend/')) {
-      const [folders, all, rows] = await Promise.all([foldersOf(repo.root), github(index, repo.root), spendRows()])
+      const [folders, all, rows] = await Promise.all([foldersOf(repo.root), github(index), spendRows()])
       return reply(res, 200, 'application/json', JSON.stringify(costsOf(rows, folders, all ?? [], index.ref)))
     }
     // Sessions of every folder of this project, its worktrees included.
     const rows = []
     for (const w of work) if ((await repos.find(w.cwd))?.id === repo.id) rows.push(...w.rows)
-    const prs = await github(index, repo.root)
+    const prs = await github(index)
     return reply(res, 200, 'application/json', JSON.stringify({ ...index, work: rows.sort((a, b) => a.at - b.at), ...(prs ? { prs } : {}), ...readReview(reviewsDir(), index) }))
   }
 

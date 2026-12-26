@@ -44,7 +44,7 @@ export async function readBase($: EngineInterface, cwd: string, fetch: boolean):
   if (prefix === undefined) return undefined
   const root = repoRoot(cwd, prefix) ?? (await git($, cwd, ['rev-parse', '--show-toplevel']))
   const base = (await git($, cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])) || 'origin/main'
-  if (fetch && (await isPlainRepo($, cwd))) await git($, cwd, ['fetch', '--quiet', '--no-tags', 'origin', `refs/heads/${base.replace(/^origin\//, '')}`]).catch(() => undefined)
+  if (fetch && (await isPlainRepo($, cwd).catch(() => false))) await git($, cwd, ['fetch', '--no-recurse-submodules', '--quiet', '--no-tags', 'origin', `refs/heads/${base.replace(/^origin\//, '')}`]).catch(() => undefined)
   const counts = parseCounts((await git($, cwd, ['rev-list', '--left-right', '--count', `HEAD...${base}`])) ?? '')
   if (!counts) return undefined
   // Unquoted, so names with non-ASCII characters read as they are.
@@ -56,11 +56,11 @@ export async function readBase($: EngineInterface, cwd: string, fetch: boolean):
 export type WorkState = { head: string; text: string; diff: string }
 const NOT_DOCS = ['.', ...DOC_TYPES.map(x => `:!*.${x}`)]
 
-// Undefined when it cannot say: no repo, a repo not safe to ask, no commit, a timeout, or more output than the host hands over. No optional locks: a status must not get in the way of Claude's own git.
+// Undefined when it cannot say: no repo, a repo not safe to ask, no commit, a timeout, or more output than the host hands over. No optional locks: a status must not get in the way of Claude's own git. No submodules: git would obey their config, which nobody checked.
 export async function workState($: EngineInterface, cwd: string): Promise<WorkState | undefined> {
   if (!(await isPlainRepo($, cwd))) return undefined
   const run = (args: string[]) => $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 3000 })
-  const [head, status, diff] = await Promise.all([run(['rev-parse', 'HEAD']), run(['status', '--porcelain', '--untracked-files=no', '--', ...NOT_DOCS]), run(['diff', 'HEAD', '--relative', '--no-ext-diff', '--no-color', '--', ...NOT_DOCS])])
+  const [head, status, diff] = await Promise.all([run(['rev-parse', 'HEAD']), run(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all', '--', ...NOT_DOCS]), run(['diff', 'HEAD', '--relative', '--no-ext-diff', '--no-color', '--ignore-submodules=all', '--', ...NOT_DOCS])])
   if ([head, status, diff].some(r => r.exitCode !== 0 || r.isStdoutTruncated)) return undefined
   return { head: head.stdout.trim(), text: `${status.stdout}\n${diff.stdout}`, diff: diff.stdout }
 }
@@ -70,7 +70,7 @@ export const isWorkChanged = (a: WorkState | undefined, b: WorkState | undefined
 
 const MAX_DIRTY = 500
 // A repo's own config can name programs that git runs in `status`, `diff` and `fetch`; Claude Code turns some off for a mod's git (hooks, fsmonitor, gpg), not all (a filter, ssh, uploadpack), and a command may have entered a downloaded one: these keys name none.
-const PLAIN_CONFIG = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|hookspath)|remote\..+\.(url|pushurl|fetch|push|tagopt|prune|gh-resolved)|(branch|user)\..+|lfs\.(repositoryformatversion|.+\.(access|locksverify))|submodule\..+\.(url|active)|(commit|tag)\.gpgsign|gc\.auto|notes\.rewriteref|(pull|rebase|push|init)\.\w+)$/i
+const PLAIN_CONFIG = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|hookspath|quotepath|worktree)|remote\..+\.(url|pushurl|fetch|push|tagopt|prune|gh-resolved)|(branch|user)\..+|lfs\.(repositoryformatversion|.+\.(access|locksverify))|submodule\..+\.(url|active)|(commit|tag)\.gpgsign|gc\.auto|notes\.rewriteref|(pull|rebase|push|init)\.\w+)$/i
 
 export async function isPlainRepo($: EngineInterface, cwd: string): Promise<boolean> {
   const r = await $.process.run(['git', '--no-optional-locks', 'config', '--local', '--list', '--name-only', '-z'], { cwd, timeoutMs: 3000 })
