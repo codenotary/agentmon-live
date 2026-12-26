@@ -104,27 +104,33 @@ export function upsert(learned: Learned, rec: SessionRecord): Learned {
 
 // Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
-const EDGE_COLOUR = /^(?:\s|\u001b\[[\d;]*m)+|(?:\s|\u001b\[[\d;]*m)+$/g
+// Colour codes and spaces at the ends of a line go, tabs become spaces.
+const plainLine = (line: string) => line.trim().replace(/^(?:\u001b\[[\d;]*m\s*)+|(?:\u001b\[[\d;]*m\s*)+$/g, '').trim().replace(/\t/g, ' ')
 
 // One line of output as it may be stored or drafted, masked; nothing when it hides characters.
 function shownLine(line: string): string | undefined {
-  const plain = line.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')
+  const plain = plainLine(line)
   return HIDDEN.test(plain) ? undefined : mask(plain)
 }
 
-// Error text read this far, and a line this far: a transcript's can run to megabytes, and `EDGE_COLOUR` is slow on long runs of spaces.
+// Error text is read this far: a transcript's can run to megabytes.
 const ERROR_CHARS = 8000
-const LINE_CHARS = 1000
 
-// The lines of an error up to the first that hides characters: that one may be the disguised header of a key that follows. Masked whole first, since a secret can span lines.
+// The lines of an error, masked whole since a secret can span lines; none when any hides characters, as what is left could be part of a secret.
 function errorLines(text: string): string[] {
-  const lines = mask(text.slice(0, ERROR_CHARS)).split('\n').map(l => l.slice(0, LINE_CHARS).replace(EDGE_COLOUR, '').replace(/\t/g, ' '))
-  const end = lines.findIndex(l => HIDDEN.test(l))
-  return (end < 0 ? lines : lines.slice(0, end)).filter(l => l)
+  const head = text.slice(0, ERROR_CHARS)
+  // A word cut short may be a secret the mask no longer knows.
+  const whole = text.length > ERROR_CHARS ? head.slice(0, Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n')) + 1) : head
+  const lines = whole.split('\n').map(plainLine)
+  return lines.some(l => HIDDEN.test(l)) ? [] : mask(lines.join('\n')).split('\n').filter(l => l)
 }
 
+// A quoted value that does not close on its line may be a secret that goes on below, which the mask cannot tell.
+const OPEN_VALUE = /([=:]\s*(["']))(?:(?!\2).)+$/
+const closed = (line: string) => line.replace(OPEN_VALUE, '$1***')
+
 function lastErrOf(text: string): string | undefined {
-  return mask(errorLines(text).join(' ').replace(/\s+/g, ' ')).slice(0, 120).trim() || undefined
+  return closed(mask(errorLines(text).join(' ').replace(/\s+/g, ' '))).slice(0, 120).trim() || undefined
 }
 
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
@@ -138,7 +144,7 @@ export function errSig(text: string): string | undefined {
   return (code ? `exit ${code[1]}: ` : '') + bare(line)
 }
 
-const bare = (line: string) => line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
+const bare = (line: string) => closed(line).replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
 
 const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|failure|cannot|can't|could not|unable to|not found|no such|denied|refused|timed out|undefined|unknown|invalid|missing|unexpected)\b/i
 // Totals and a runner's closing lines fit any failure, so they name no cause.

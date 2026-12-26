@@ -523,7 +523,7 @@ test('the older error items leave out lines that hide characters too, live and f
     const use = line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash' }] } })
     const read = parseTranscript('s', [use, line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: `Exit code 1\n${bad}\nsee the log` }] } })].join('\n'))
     for (const r of [live, read]) {
-      expect(r.tools.Bash).toMatchObject({ errors: 1, lastErr: 'Exit code 1' })
+      expect(r.tools.Bash).toEqual({ calls: 1, errors: 1, big: 0, lastErr: undefined })
       expect(r.errs).toEqual({})
     }
   }
@@ -541,6 +541,27 @@ test('a key whose header is disguised leaves nothing of its body, and one over t
     expect(JSON.stringify(r)).not.toContain('MII')
   }
   expect(String(errSig('### password:\nhunter2secret9'))).not.toContain('hunter2')
+})
+
+test('colour at the edge of a line does not shield a secret, and a secret cut off by a hidden character is not kept', () => {
+  const stored = (text: string) => {
+    const r = newRecord('s', 0)
+    tally(r, 'Bash', true, text, 0, 'toolu_1')
+    return JSON.stringify([r.tools.Bash?.lastErr, r.errs, r.errAt])
+  }
+  for (const secret of ['password correcthorsebatterystaple', 'sk-abcdefghijklmnopqrst', `ghp_${'aB3'.repeat(12)}`]) {
+    const out = stored(`Exit code 1\n\u001b[31m${secret} was refused\u001b[0m`)
+    expect(out).toContain('***')
+    expect(out).not.toMatch(/correct|abcdef|aB/)
+  }
+  expect(stored('Error: bad config password="hunter\nsecond \u001b[1mpart\u001b[0m tail"')).not.toContain('hunter')
+  expect(stored("Error: login failed, passphrase: 'correct horse\nbattery\rstaple'")).not.toContain('correct')
+  // With nothing hidden, a value that goes on below keeps none of its first line; a closed one that is no secret stays.
+  expect(stored('Error: bad config password="hunter\nsecond part"')).not.toContain('hunter')
+  expect(stored('Error: cannot open file="notes" today')).toContain('notes')
+  // Neither the length cap nor padding uncovers one.
+  expect(stored(`${'\n'.repeat(7985)}ghp_${'aB3'.repeat(12)}`)).not.toContain('ghp_')
+  expect(stored(`${' '.repeat(1001)}-----BEGIN PRI\u200bVATE KEY-----\nMIIabcdefBODY`)).not.toContain('MII')
 })
 
 test('only the start of a long error line is read: trimming slows with the square of its length', () => {
