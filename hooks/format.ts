@@ -64,6 +64,17 @@ const BARE_BEARER = /\b(Bearer)\s+[\w.~+/-]{8,}=*/gi
 // A PEM private key spans lines: masked whole, up to its END line or the end of the text.
 const PRIVATE_KEY = /(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]*?(?:-----END[^\n]*|$)/g
 
+// A failed call's output can be megabytes; what is kept of it is far shorter, so only its head is masked.
+const ERROR_HEAD = 8000
+
+// Without the word the cut falls in: a secret cut short is one the mask no longer knows.
+export function errorHead(text: string): string {
+  if (text.length <= ERROR_HEAD) return text
+  let end = ERROR_HEAD
+  while (end > 0 && /[\w.+/=~-]/.test(text[end - 1]!)) end -= 1
+  return text.slice(0, end)
+}
+
 // brief() goes to the advisor model and the pane; the name's tail is bounded so long words cannot make it quadratic.
 export function mask(s: string): string {
   return s

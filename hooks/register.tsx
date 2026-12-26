@@ -17,7 +17,7 @@ import { category, clean, labelOf, tallies } from './label'
 import { errSig } from './learn'
 import { benchCommand, isMemoryPath, learnCommand, memoryCommand, newPrompt, noteCall, noteCompact, noteGaps, queueMemoryCheck, saveTurn, startLearning } from './learning'
 import { notify } from './notify'
-import { brief, describe, dirAfter, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
+import { brief, describe, dirAfter, errorHead, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
 import { LANGUAGES } from './i18n'
 import type { Category } from './i18n'
 import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, spendAlert, TTL_MS } from './insights'
@@ -47,8 +47,6 @@ const AGENT_PROMPT = 500
 const ANSWER_TEXT = 1500
 const NAME_TEXT = 60
 const TURN_PROMPT = 120
-// A failed call's output can be megabytes; what is kept of it is far shorter, so only its head is masked.
-const ERROR_HEAD = 8000
 const view = atom({ plugin: 'agentmon-live', key: 'view' } as const, INIT.view)
 const active = atom({ plugin: 'agentmon-live', key: 'active' } as const, INIT.active)
 const checks = atom({ plugin: 'agentmon-live', key: 'checks' } as const, INIT.checks)
@@ -841,8 +839,8 @@ export const register: Register = on => {
     $.clock.after(0, async () => {
       const failed = r.deny !== undefined || r.isError
       const text = String(r.text ?? '')
-      const head = mask(text.slice(0, ERROR_HEAD))
-      const error = failed ? (r.deny === undefined ? head : mask(String(r.deny).slice(0, ERROR_HEAD))).slice(0, 2000) : undefined
+      const head = mask(errorHead(text))
+      const error = failed ? (r.deny === undefined ? head : mask(errorHead(String(r.deny)))).slice(0, 2000) : undefined
       const at = await $.clock.now()
       const output = String(r.text ?? (r.result as { stdout?: string } | undefined)?.stdout ?? '')
       // A denied or aborted run says nothing about the code; a failed one with one kind of check failed at it; past a pipe the output decides.

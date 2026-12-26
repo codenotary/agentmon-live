@@ -1,7 +1,7 @@
 import type { GapKind, Learned, MemFinding, SessionRecord, ToolTally } from '../types'
 import { benchOf, gapKinds, parseLines, textOf, upsertRow } from './bench'
 import type { Entry } from './bench'
-import { kilo, mask } from './format'
+import { errorHead, kilo, mask } from './format'
 import { BIG_RESULT_TOKENS, bump, estTokens, median, p90 } from './insights'
 import type { Insight } from './insights'
 import { LEARN } from './learn-strings'
@@ -57,7 +57,7 @@ export function tally(rec: SessionRecord, tool: string, isError: boolean, error:
   t.calls += 1
   if (isError && !REJECTED.test(error.trim())) {
     t.errors += 1
-    t.lastErr = mask(error.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+    t.lastErr = lastErrOf(error)
     addErr(rec, error)
     noteCause(rec, tool, error, call)
   }
@@ -102,9 +102,31 @@ export function upsert(learned: Learned, rec: SessionRecord): Learned {
   return { ...learned, sessions, bench: upsertRow(learned.bench, rec) }
 }
 
+// Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
+// Colour codes and spaces at the ends of a line go, tabs become spaces.
+const plainLine = (line: string) => line.trim().replace(/^(?:\u001b\[[\d;]*m\s*)+|(?:\u001b\[[\d;]*m\s*)+$/g, '').trim().replace(/\t/g, ' ')
+
+// A quote that opens a value and does not close: the value may be a secret that goes on past the text there is.
+const OPEN_VALUE = /((?:^|[\s=:(,[{])(["']))(?:(?!\2).)+$/
+
+// What may be stored or drafted of an error, by line. None when any line hides characters, as what is left could be part of a secret.
+function errorLines(text: string): string[] {
+  const lines = errorHead(text).split('\n').map(plainLine)
+  if (lines.some(l => HIDDEN.test(l))) return []
+  // Twice: the mask stops a quoted value at a line end, so the second time the lines are joined by a character that cannot be in them.
+  const masked = mask(mask(lines.join('\n')).replaceAll('\n', '\v')).replace(OPEN_VALUE, '$1***')
+  // By line as well: a quote further down can seem to close the value.
+  return masked.split('\v').map(l => l.replace(OPEN_VALUE, '$1***')).filter(l => l)
+}
+
+function lastErrOf(text: string): string | undefined {
+  return mask(errorLines(text).join(' ').replace(/\s+/g, ' ')).slice(0, 120).trim() || undefined
+}
+
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
 export function errSig(text: string): string | undefined {
-  const [first = '', next] = mask(text).split('\n').map(l => l.trim()).filter(l => l)
+  const [first = '', next] = errorLines(text)
   // A failed shell command opens with `Exit code N` whatever the cause: its first output line tells the causes apart.
   const code = first.match(/^Exit code (\d+)$/)
   // A markdown heading (`### Error` from Playwright MCP) names no cause either.
@@ -120,9 +142,6 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
 const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
-// Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
-const EDGE_COLOUR = /^(?:\s|\u001b\[[\d;]*m)+|(?:\s|\u001b\[[\d;]*m)+$/g
 const MAX_CAUSE_LINE = 400
 const MIN_CAUSE_LETTERS = 12
 
@@ -130,9 +149,8 @@ const MIN_CAUSE_LETTERS = 12
 // shortcut: English error words only, and one line names the cause; add words when errors in other languages go unmatched.
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
-  const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const shown = line?.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')
-  const cause = shown && !HIDDEN.test(shown) ? bare(mask(shown)) : undefined
+  const line = errorLines(text).find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
+  const cause = line && bare(line)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }
@@ -181,7 +199,7 @@ export function parseTranscript(id: string, text: string | Entry[]): SessionReco
         const body = textOf(b.content)
         if (b.is_error && !REJECTED.test(body)) {
           t.errors += 1
-          t.lastErr = mask(body.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+          t.lastErr = lastErrOf(body)
           addErr(rec, body)
           noteCause(rec, tool!, body, b.tool_use_id)
         }

@@ -6,6 +6,7 @@ import { focusList } from '../hooks/insights'
 import { emptyBench, gapKinds } from '../hooks/bench'
 import { LANGUAGES } from '../hooks/i18n'
 import { causeOf, errSig, KEEP_SESSIONS, learnedItems, newRecord, parseTranscript, shapeLearned, tally, totals, upsert } from '../hooks/learn'
+import { errorHead } from '../hooks/format'
 import { LEARN } from '../hooks/learn-strings'
 import { workName, workRows } from '../hooks/learning'
 import { fenced } from '../hooks/lang/fenced'
@@ -510,6 +511,80 @@ test('a line that hides characters names no cause: they can carry text nobody se
   // Colour around the whole line, a Windows line end and tabs hide nothing.
   expect(causeOf('\u001b[1m\u001b[31mError: Cannot find\tmodule x-y\u001b[0m\r')).toBe('Error: Cannot find module x-y')
   expect(causeOf(`\u001b[31mError: login failed ${token}\u001b[0m`)).toBe('Error: login failed ***')
+})
+
+test('the older error items leave out lines that hide characters too, live and from a transcript', () => {
+  const token = `ghp_${'aB3'.repeat(12)}`
+  for (const c of ['\r', '\u200b', '\u{e0020}', '\u001b[31m']) {
+    const bad = `Error: login failed${c}${token.slice(0, 9)}${c}${token.slice(9)}`
+    expect(errSig(bad)).toBe(undefined)
+    expect(errSig(`Exit code 1\n${bad}`)).toBe(undefined)
+    const live = newRecord('s', 0)
+    tally(live, 'Bash', true, `Exit code 1\n${bad}\nsee the log`, 0)
+    const use = line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash' }] } })
+    const read = parseTranscript('s', [use, line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: `Exit code 1\n${bad}\nsee the log` }] } })].join('\n'))
+    for (const r of [live, read]) {
+      expect(r.tools.Bash).toEqual({ calls: 1, errors: 1, big: 0, lastErr: undefined })
+      expect(r.errs).toEqual({})
+    }
+  }
+  expect(errSig('\u001b[31mError: port 3000\tin use\u001b[0m\r')).toBe('Error: port # in use')
+  // A key spans lines: masked whole, as before.
+  const key = newRecord('k', 0)
+  tally(key, 'Bash', true, '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\nbad key', 0)
+  expect(key.tools.Bash?.lastErr).not.toContain('MII')
+})
+
+test('a key whose header is disguised leaves nothing of its body, and one over two lines is masked', () => {
+  for (const head of ['\u001b[36mkey:\u001b[0m -----BEGIN PRIVATE KEY-----', '-----BEGIN\u200b PRIVATE KEY-----', '### \u200b-----BEGIN PRIVATE KEY-----']) {
+    const r = newRecord('k', 0)
+    tally(r, 'Bash', true, `${head}\nMIIabcdefSECRET\n-----END PRIVATE KEY-----`, 0)
+    expect(JSON.stringify(r)).not.toContain('MII')
+  }
+  expect(String(errSig('### password:\nhunter2secret9'))).not.toContain('hunter2')
+})
+
+test('colour at the edge of a line does not shield a secret, and a secret cut off by a hidden character is not kept', () => {
+  const stored = (text: string) => {
+    const r = newRecord('s', 0)
+    tally(r, 'Bash', true, text, 0, 'toolu_1')
+    return JSON.stringify([r.tools.Bash?.lastErr, r.errs, r.errAt])
+  }
+  for (const secret of ['password correcthorsebatterystaple', 'sk-abcdefghijklmnopqrst', `ghp_${'aB3'.repeat(12)}`]) {
+    const out = stored(`Exit code 1\n\u001b[31m${secret} was refused\u001b[0m`)
+    expect(out).toContain('***')
+    expect(out).not.toMatch(/correct|abcdef|aB/)
+  }
+  expect(stored('Error: bad config password="hunter\nsecond \u001b[1mpart\u001b[0m tail"')).not.toContain('hunter')
+  expect(stored("Error: login failed, passphrase: 'correct horse\nbattery\rstaple'")).not.toContain('correct')
+  // With nothing hidden, a value that goes on below keeps none of its first line; a closed one that is no secret stays.
+  expect(stored('Error: bad config password="hunter\nsecond part"')).not.toContain('hunter')
+  expect(stored('Error: cannot open file="notes" today')).toContain('notes')
+  for (const t of ['invalid password "hunter two\nthree"', 'Error: bad --password "hunter two\nthree"', 'password="hunter two\nunknown horse battery staple"', 'Error: password="hunter two\nunknown horse battery staple', 'Error: password="hunter two\ncan\'t open "x"']) {
+    expect(stored(t)).not.toMatch(/hunter|horse/)
+  }
+  // An apostrophe opens nothing.
+  expect(stored("Error: can't open the file, it's gone")).toContain("can't open the file, it's gone")
+  // Cut as the live path cuts it: inside a token, with and without a space before.
+  for (const gap of [' ', '"', ',']) {
+    const cut = errorHead(`Error: unknown key${' x'.repeat(3980)}${gap}ghp_${'aB3'.repeat(12)}`)
+    expect(cut.length).toBeLessThan(8001)
+    expect(cut).not.toContain('ghp_')
+  }
+  expect(errorHead('short ghp_x')).toBe('short ghp_x')
+  // Neither the length cap nor padding uncovers one.
+  expect(stored(`${'\n'.repeat(7985)}ghp_${'aB3'.repeat(12)}`)).not.toContain('ghp_')
+  expect(stored(`${' '.repeat(1001)}-----BEGIN PRI\u200bVATE KEY-----\nMIIabcdefBODY`)).not.toContain('MII')
+})
+
+test('only the start of a long error line is read: trimming slows with the square of its length', () => {
+  const r = newRecord('s', 0)
+  tally(r, 'Bash', true, `Error: x${' '.repeat(200_000)}y`, 0)
+  expect(r.tools.Bash?.lastErr).toBe('Error: x')
+})
+
+test('a recurring error goes into its draft as fenced data', () => {
+  for (const l of Object.values(LEARN)) expect(l.promptRecur('Error: x ``` y')).toContain(fenced('Error: x ``` y'))
 })
 
 test('a transcript keeps the last call of each cause, and only of tools that run code', () => {
