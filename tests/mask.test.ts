@@ -42,6 +42,7 @@ test('mask on a long secret-ish line stays fast', () => {
   const t = performance.now()
   mask(s)
   brief({ command: s })
+  mask(`${'key'.repeat(14)}: `.repeat(180))
   expect(performance.now() - t).toBeLessThan(500)
 })
 
@@ -75,4 +76,41 @@ test('hasSecret takes a literal secret and leaves references, wildcards and plai
   expect(hasSecret('Bash(git clone https://user:$PW@example.com/repo.git)')).toBe(false)
   expect(hasSecret('Bash(git clone https://myorganizationname@dev.azure.com/myorganizationname/p/_git/r)')).toBe(false)
   expect(hasSecret(`Bash(git clone https://${fake('ghp12345', '67890abcdefghij')}@github.com/o/r.git)`)).toBe(true)
+})
+
+test('a secret name whose value is another secret name masks that one\'s value', () => {
+  for (const s of ['secrets:\n  token: hunterabc (unknown)', 'credentials:\n  accessToken: hunterabc', 'token: token: hunterabc', 'secrets:\n  db_password: "hunter abc" x', 'password: token="hunter abc"', '"secret": "token": "hunter abc"']) {
+    expect(mask(s)).not.toMatch(/hunter|abc/)
+  }
+  expect(mask('secrets:\n  token: hunter1\n  password: hunter2\nname: x')).not.toContain('hunter')
+  expect(mask(`secrets: token: "one"DB_PASS='hunter two'`)).not.toContain('hunter')
+  for (const t of ['secrets:\n  db_credentials: {password: "hunter two"}', 'secrets:\n  token:\n  app.password: "hunter two"', 'secrets:\n  api_key:\n  spring.datasource.password: hunterabc', 'secrets:\n  token:\n  x.sig: hunterabc', 'password: secret: "token": "hunter two"', 'credentials:\n  authorization: Basic hunterabc1', 'clientSecrets:\n  dbPassword: ab&hunter2']) {
+    expect(mask(t)).not.toContain('hunter')
+  }
+  expect(mask('password: secret:')).toBe('password: ***')
+})
+
+test('a quoted value is masked whole: long, with the other quote or an escaped one in it, or never closed', () => {
+  expect(mask(`password="${'ab '.repeat(200)}" x`)).toBe('password="***" x')
+  expect(mask('password="it\'s mine" x')).toBe('password="***" x')
+  expect(mask('DB_PASS=\'say "hi" now\' x')).toBe("DB_PASS='***' x")
+  // `\\"` may be part of the value or its end, so the rest of the line goes.
+  for (const s of ['password="one\\"two three" x', 'password="one\\"two three', 'password="C:\\" token="two three" x', "password='one\\' token='two three' x"]) {
+    expect(mask(s)).toMatch(/^password=["']\*\*\*$/)
+  }
+  expect(mask('password="secret: one two three" x')).toBe('password="***" x')
+  expect(mask('{"token":"","name":"x"}')).toBe('{"token":"","name":"x"}')
+  expect(mask('password="hunter two\nnext line')).toBe('password="***\nnext line')
+  // The quote closes the search pattern here, it opens no value.
+  expect(mask("grep 'token:' src/a.ts | wc -l")).toBe("grep 'token:' src/a.ts | wc -l")
+})
+
+test('a quote that closes a search pattern does not uncover the secret after it', () => {
+  expect(mask(`grep 'token:' "$F" | login --password 'hunter two'`)).toBe(`grep 'token:' "$F" | login --password '***'`)
+  expect(mask(`rg 'api_key:' src "x" ; DB_PASS='hunter two'`)).toBe(`rg 'api_key:' src "x" ; DB_PASS='***'`)
+  for (const s of [`grep -rn 'password="' src/ ; mysql --password="hunter two"`, `rg "token: '" src && DB_PASS='hunter two' x`, `rg "token='[a-z]+" "$F" && TOKEN='hunter two' x`]) expect(mask(s)).not.toContain('hunter')
+  expect(mask(`grep -rn 'password="' src/`)).toBe(`grep -rn 'password="' src/`)
+  expect(hasSecret(`DB_PASSWORD=${['mysecret4f9', 'a8c7d'].join('')} "$HOST"`)).toBe(true)
+  expect(mask('copy --token-file "C:\\keys\\" --password "hunter two" x')).not.toContain('hunter')
+  expect(hasSecret(`Bash(grep 'token:' "$F" && DB_PASS='${['hunter4f9', 'a8c7d'].join('')}')`)).toBe(true)
 })
