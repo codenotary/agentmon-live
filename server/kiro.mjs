@@ -112,16 +112,22 @@ const SECRET_SHAPE = /\b(?:sk-[\w-]{16,}|[sr]k_(?:live|test)_\w{16,}|gh[pousr]_\
 const FLAG_SECRET = /(\s(?:-u\s*|--user[=\s]\s*)[^\s:"']+:)[^\s"']+|(\b(?:mysql|mysqldump|mariadb)\b[^|;&\n]{0,200}?\s-p)[^\s"']+|(\bsshpass\s+-p\s*|\bdocker\s+login\b[^|;&\n]{0,200}?\s-p\s+|\bredis-cli\b[^|;&\n]{0,200}?\s-a\s+|--password[=\s]\s*)[^\s"']+|(\b(?:set-)?cookie\s*:\s*)[^\n"']+/gi
 const BARE_BEARER = /\b(Bearer)\s+[\w.~+/-]{8,}=*/gi
 const PRIVATE_KEY = /(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]*?(?:-----END[^\n]*|$)/g
+const NESTED_NAME = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}["']?\s*[=:]\s*)(?:(?:["'](?=[\w-]{1,99}["']))?(?=[\w-]{0,40}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature))[\w-]{1,99}["']?\s*[=:](?:\s+|(?=["']))){1,3}(?:(["'])(?!\s|[^"'\n]{0,200}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b))[^"'\n]{1,200}(?<![=:\s])\2|(?![^\s"']*(?:["']|key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b|basic\b))[^\s"']+)/gi
+const ESCAPED_QUOTE = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}(?:["']?\s*[=:]\s*|\s+))(["'])(?:(?!\2)[^\n])*?\\\2[^\n]*/gi
+const LONG_QUOTED = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}(?:["']?\s*[=:]\s*|(?<=--[\w-]{1,60})\s+))(["'])(?!\2|\s|["'](?:[\s;|&)]|$)|[^"'\n]{1,200}\2)(?:(?!\2)[^\n])+(\2?)/gi
 export function mask(s) {
   return s
     .replace(PRIVATE_KEY, '$1***')
     .replace(URL_CREDENTIALS, '://$1:***@')
     .replace(URL_TOKEN, '://***@')
     .replace(FLAG_SECRET, (_, user, mysql, flag, cookie) => `${user ?? mysql ?? flag ?? cookie}***`)
+    .replace(NESTED_NAME, '$1$2***$2')
+    .replace(ESCAPED_QUOTE, '$1$2***')
     .replace(SECRET_NAME, (_, name, sep, quote, quotedScheme, scheme) => (quote ? `${name}${sep}${quote}${quotedScheme ?? ''}***${quote}` : `${name}${sep}${scheme ?? ''}***`))
     .replace(PREFIXED_SECRET, (_, name, sep, quote = '') => `${name}${sep}${quote}***${quote}`)
     .replace(SECRET_SHAPE, '***')
     .replace(BARE_BEARER, '$1 ***')
+    .replace(LONG_QUOTED, '$1$2***$3')
 }
 // Log text goes to the page masked; the first cut keeps the scan cheap on a large input.
 export const cut = text => mask(String(text ?? '').slice(0, 2000)).slice(0, CUT)

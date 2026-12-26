@@ -63,6 +63,13 @@ const FLAG_SECRET = /(\s(?:-u\s*|--user[=\s]\s*)[^\s:"']+:)[^\s"']+|(\b(?:mysql|
 const BARE_BEARER = /\b(Bearer)\s+[\w.~+/-]{8,}=*/gi
 // A PEM private key spans lines: masked whole, up to its END line or the end of the text.
 const PRIVATE_KEY = /(-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----)[\s\S]*?(?:-----END[^\n]*|$)/g
+// The steps below fill gaps the named patterns above leave. Those stay as they are, so what they hide stays hidden.
+// A secret's name with another one as its value (`secrets:` above `token: x`): that one's value goes with it. Not a value that holds a secret's name: what follows would lose it.
+const NESTED_NAME = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}["']?\s*[=:]\s*)(?:(?:["'](?=[\w-]{1,99}["']))?(?=[\w-]{0,40}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature))[\w-]{1,99}["']?\s*[=:](?:\s+|(?=["']))){1,3}(?:(["'])(?!\s|[^"'\n]{0,200}(?:key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b))[^"'\n]{1,200}(?<![=:\s])\2|(?![^\s"']*(?:["']|key|token|secret|pass|pwd|bearer|authorization|credential|signature|sig\b|basic\b))[^\s"']+)/gi
+// `\"` in a quoted value may be part of it or its end, so the rest of the line goes.
+const ESCAPED_QUOTE = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}(?:["']?\s*[=:]\s*|\s+))(["'])(?:(?!\2)[^\n])*?\\\2[^\n]*/gi
+// A quoted value that is long, holds the other quote or never closes. A quote before a space or before a closing quote closed something else: `grep 'token:' a.ts`.
+const LONG_QUOTED = /((?:key|token|secret|pass|pwd|bearer|authorization|credential|signature)[\w-]{0,40}(?:["']?\s*[=:]\s*|(?<=--[\w-]{1,60})\s+))(["'])(?!\2|\s|["'](?:[\s;|&)]|$)|[^"'\n]{1,200}\2)(?:(?!\2)[^\n])+(\2?)/gi
 
 // A failed call's output can be megabytes; what is kept of it is far shorter, so only its head is masked.
 const ERROR_HEAD = 8000
@@ -82,10 +89,13 @@ export function mask(s: string): string {
     .replace(URL_CREDENTIALS, '://$1:***@')
     .replace(URL_TOKEN, '://***@')
     .replace(FLAG_SECRET, (_, user, mysql, flag, cookie) => `${user ?? mysql ?? flag ?? cookie}***`)
+    .replace(NESTED_NAME, '$1$2***$2')
+    .replace(ESCAPED_QUOTE, '$1$2***')
     .replace(SECRET_NAME, (_, name, sep, quote, quotedScheme, scheme) => (quote ? `${name}${sep}${quote}${quotedScheme ?? ''}***${quote}` : `${name}${sep}${scheme ?? ''}***`))
     .replace(PREFIXED_SECRET, (_, name, sep, quote = '') => `${name}${sep}${quote}***${quote}`)
     .replace(SECRET_SHAPE, '***')
     .replace(BARE_BEARER, '$1 ***')
+    .replace(LONG_QUOTED, '$1$2***$3')
 }
 
 const isLiteral = (m: string) => !/[$*<{]/.test(m)
@@ -99,7 +109,7 @@ export function hasSecret(s: string): boolean {
   return [SECRET_SHAPE, PRIVATE_KEY].some(re => hits(re).length > 0)
     || hits(URL_CREDENTIALS).some(isLiteral)
     || hits(URL_TOKEN).some(looksRandom)
-    || [SECRET_NAME, PREFIXED_SECRET, FLAG_SECRET, BARE_BEARER].some(re => hits(re).some(m => isLiteral(m) && !isPath(m) && looksRandom(m)))
+    || [SECRET_NAME, PREFIXED_SECRET, FLAG_SECRET, BARE_BEARER, NESTED_NAME, ESCAPED_QUOTE, LONG_QUOTED].some(re => hits(re).some(m => isLiteral(m) && !isPath(m) && looksRandom(m)))
 }
 
 // What a row shows for a call: its short name, else its raw text.
