@@ -91,7 +91,7 @@ export const ja: Strings = {
       reviewAll: '全履歴',
       reviewNone: 'git プロジェクトはまだありません。このページにはセッションが作業しているプロジェクトが表示されます。',
       reviewLoading: 'プロジェクトの履歴を読み込み中…',
-      reviewFailed: 'プロジェクトの履歴を読み込めませんでした。振り返りはこのコンピューター上でのみ開け、Kiro Crew 経由では開けません。',
+      reviewFailed: 'プロジェクトの履歴を読み込めませんでした。リポジトリ自身の git 設定に、無害と確認できない項目がある場合、AgentMon はそのリポジトリを読みません。振り返りはこのコンピューター上でのみ開け、Kiro Crew 経由では開けません。',
       reviewStats: 'プルリクエスト {prs} 件 · その他のコミット {commits} 件 · リリース {releases} 件',
       reviewRoutine: '定型的なコミット {n} 件を省略しました:バージョン更新とベースブランチのマージ。',
       reviewChanges: '変更',

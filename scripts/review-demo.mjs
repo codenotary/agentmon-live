@@ -17,7 +17,7 @@ index.repo = repo
 const { story, notes } = readReview(join(root, 'scripts', 'review-demo'), index)
 if (!story?.chapters.length || notes.length) throw new Error('Check the demo story against a full checkout of main')
 // Branch names and the titles of PRs that never merged stay out of the demo.
-const prs = (await makeGithub()(index, root))?.map(({ branch, title, ...pr }) => pr)
+const prs = (await makeGithub()(index))?.map(({ branch, title, ...pr }) => pr)
 
 // Keep slash commands in commit titles, but leave out local paths, handles and session IDs.
 const privateText = /Merge pull request .* from |@|\\|(?:^|[\s"'(])\/(?!(?:model|clear|agentmon)\b(?!\/))|[a-z]:\/|[0-9a-f]{8}-[0-9a-f-]{27}/i

@@ -13,6 +13,8 @@ jobs:
         with:
           # The Review demo's test reads main's whole history.
           fetch-depth: 0
+          # The Review demo reads no history while the checkout's auth header sits in the repo's config.
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24

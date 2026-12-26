@@ -493,7 +493,7 @@ function workTree(on: On, states: { head?: string; diff: string }[]) {
     const args = e.argv.join(' ')
     if (args.includes('rev-parse HEAD')) call += 1
     const state = states[Math.min(call, states.length - 1)]!
-    const stdout = args.includes('rev-parse HEAD') ? (state.head ?? 'c1') : args.includes(' diff HEAD ') ? state.diff : ''
+    const stdout = args.includes('config --local') ? 'core.bare\0' : args.includes('rev-parse HEAD') ? (state.head ?? 'c1') : args.includes(' diff HEAD ') ? state.diff : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
 }
