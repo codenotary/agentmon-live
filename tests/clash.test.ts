@@ -137,6 +137,23 @@ test('another session on the same file later warns again', async ($, on) => {
   expect(s.toasts.length).toBe(2)
 })
 
+test('a session closed and resumed is open again, before it edits anything', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = sessions(on)
+  on('classic.SessionStart', () => ({}))
+  await clock.advance(1_000_000)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await edit($, clock)
+  await clock.advance(1000)
+  await end($, 'one')
+  await $.classic.SessionStart({ source: 'resume' } as never)
+  for (let i = 0; i < 5; i++) await clock.settle()
+  s.id = 'two'
+  await clock.advance(1000)
+  await edit($, clock)
+  expect(s.toasts.length).toBe(1)
+})
+
 test('no warning where git cannot answer, such as a memory file outside a repo', async ($, on) => {
   const clock = mock.clock(on)
   const s = sessions(on)
