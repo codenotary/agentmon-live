@@ -176,7 +176,7 @@ On another machine, forward the port under the same number and open the same add
 - **Leave the desk.** Set `notifyUrl` to a Slack webhook or an [ntfy](https://ntfy.sh) topic and your phone tells you when a call waits for approval or the turn has ended.
 - **Trust "done".** Claude says all tests pass? AgentMon checks, and sends it back if they don't. It reads the test, lint, typecheck and build commands of npm, pnpm, yarn, bun, Go, Cargo, pytest, Maven, .NET, make, Bazel, Bazelisk, Swift and Gradle, with Android tasks such as `./gradlew :app:testDebugUnitTest`. It also recognizes RSpec, PHPUnit and Elixir’s `mix test`.
 - **Know what to read.** Each finished turn gets an attention score from 0 to 100 with its reasons, such as code edited with no passing check after it, weakened tests, or a choice that should be yours. Below 30 is calm, from 60 the turn needs you. It only informs: it never holds up a stop.
-- **It learns your project.** It remembers flaky tools and recurring errors across sessions, and spots drift in your CLAUDE.md.
+- **It learns your project.** It remembers flaky tools and recurring errors across sessions, points Claude to the earlier session that hit the same error, and spots drift in your CLAUDE.md.
 - **Show it.** `Ctrl+K`, then **Save a session card**: a picture of the session's numbers and the done gate's result, ready to post.
 - **Measure it.** `/agentmon bench` compares your sessions with and without AgentMon.
 

@@ -14,7 +14,7 @@ export function alertOf(open: readonly FeedEvent[]): 'bad' | 'warn' | undefined 
 export type EventKind = 'failures' | 'waiting' | 'context' | 'memory' | 'other'
 export const EVENT_KINDS: readonly EventKind[] = ['failures', 'waiting', 'context', 'memory', 'other']
 const KIND_OF: Record<string, EventKind> = {
-  ...Object.fromEntries(['check', 'agent', 'streak', 'loop', 'sameErr', 'testReview', 'flaky', 'recur', 'gate', 'redo'].map(k => [k, 'failures'])),
+  ...Object.fromEntries(['check', 'agent', 'streak', 'loop', 'sameErr', 'testReview', 'flaky', 'recur', 'met', 'gate', 'redo'].map(k => [k, 'failures'])),
   ...Object.fromEntries(['ask', 'wait', 'silent', 'slow', 'long'].map(k => [k, 'waiting'])),
   ...Object.fromEntries(['context', 'jump', 'big', 'fresh', 'cache', 'cold', 'reads', 'ctxplan', 'mcp', 'unused'].map(k => [k, 'context'])),
   mem: 'memory',

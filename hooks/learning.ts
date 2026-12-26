@@ -4,7 +4,7 @@ import type { ContextMcpTool, EngineInterface } from 'claude-code'
 import type { Bench, BenchRow, Learned, PromptBench, SessionRecord } from '../types'
 import { addPrompt, benchReport, emptyBench, gapKinds, KEEP_BENCH, upsertRow } from './bench'
 import { debug } from './debuglog'
-import { addGaps, KEEP_SESSIONS, lt, newRecord, parseTranscript, serverOf, shapeLearned, storeKey, tally, totals, upsert, isFlaky, errorShare, trimTools } from './learn'
+import { addGaps, causeOf, KEEP_SESSIONS, lt, metBefore, newRecord, parseTranscript, serverOf, shapeLearned, storeKey, tally, totals, upsert, isFlaky, errorShare, trimTools } from './learn'
 import { memRules, refsOf } from './memcheck'
 import type { MemFile } from './memcheck'
 import { keysOf, oldestOfOthers, rowKey, sameId, sessKey, toDrop } from './records'
@@ -177,17 +177,35 @@ export async function startLearning($: EngineInterface, dir: string) {
 }
 
 // Every tool call, main loop and subagents; a known-flaky tool gets one toast the first time this session.
-export async function noteCall($: EngineInterface, tool: string, isError: boolean, error: string, resultTokens: number) {
+export async function noteCall($: EngineInterface, tool: string, isError: boolean, error: string, resultTokens: number, call?: string) {
   if (!rec || !cfg.learning) return
-  tally(rec, tool, isError, error, resultTokens)
+  tally(rec, tool, isError, error, resultTokens, call)
+  if (isError && call) await findMet($, rec, error, call).catch(() => undefined)
   if (warned.has(tool)) return
   warned.add(tool)
   const t = totals(await read($, learned)).tools[tool]
   if (t && isFlaky(t)) $.ui.toast(lt().flakyToast(tool, Math.round(errorShare(t) * 100)))
 }
 
-export function newPrompt() {
+// An error an earlier session hit too, while that session's transcript is still there to read.
+async function findMet($: EngineInterface, r: SessionRecord, error: string, call: string) {
+  const cause = causeOf(error)
+  // `tally` kept this call only when its tool runs code.
+  if (!cause || r.errAt?.[cause] !== call) return
+  const before = metBefore(await read($, learned), r.id, cause)
+  if (before.length === 0) return
+  const { conf } = await configDir($)
+  for (const s of before) {
+    const path = `${conf}/projects/${slug(cwd)}/${s.id}.jsonl`
+    if (!(await $.fs.exists(path))) continue
+    await update($, learned, l => ({ ...l, met: { cause, call: s.call, path, at: s.at } }))
+    return
+  }
+}
+
+export async function newPrompt($: EngineInterface) {
   base = rec?.bench
+  if ((await read($, learned)).met) await update($, learned, l => ({ ...l, met: undefined }))
 }
 
 export function notePrompt(p: PromptBench) {
@@ -271,7 +289,7 @@ export async function learnCommand($: EngineInterface, arg: string): Promise<str
   for (const e of entries) {
     const id = e.name.slice(0, -'.jsonl'.length)
     const old = have.get(id)
-    if (id === rec.id || (old && old.gaps && old.errs) || (!old && rows.has(id))) continue
+    if (id === rec.id || (old && old.gaps && old.errs && old.errAt) || (!old && rows.has(id))) continue
     const path = `${dir}/${e.name}`
     // shortcut: a transcript over the 4 MiB read cap is learned from its last 4 MiB only; read it in parts if early turns matter.
     const text = await $.fs.read(path).catch(async () => {
@@ -281,7 +299,7 @@ export async function learnCommand($: EngineInterface, arg: string): Promise<str
     if (text === undefined) skipped++
     else if (old) {
       const p = parseTranscript(id, text)
-      filled.push({ ...old, gaps: old.gaps ?? p.gaps, errs: old.errs ?? p.errs ?? {} })
+      filled.push({ ...old, gaps: old.gaps ?? p.gaps, errs: old.errs ?? p.errs ?? {}, errAt: old.errAt ?? p.errAt ?? {} })
     }
     else {
       const r = parseTranscript(id, text)
