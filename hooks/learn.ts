@@ -57,7 +57,7 @@ export function tally(rec: SessionRecord, tool: string, isError: boolean, error:
   t.calls += 1
   if (isError && !REJECTED.test(error.trim())) {
     t.errors += 1
-    t.lastErr = mask(error.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+    t.lastErr = lastErrOf(error)
     addErr(rec, error)
     noteCause(rec, tool, error, call)
   }
@@ -102,15 +102,32 @@ export function upsert(learned: Learned, rec: SessionRecord): Learned {
   return { ...learned, sessions, bench: upsertRow(learned.bench, rec) }
 }
 
+// Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
+const EDGE_COLOUR = /^(?:\s|\u001b\[[\d;]*m)+|(?:\s|\u001b\[[\d;]*m)+$/g
+
+// One line of output as it may be stored or drafted, masked; nothing when it hides characters.
+function shownLine(line: string): string | undefined {
+  const plain = line.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')
+  return HIDDEN.test(plain) ? undefined : mask(plain)
+}
+
+// Masked after the lines are joined: a private key spans several.
+function lastErrOf(text: string): string | undefined {
+  const lines = text.split('\n').map(l => l.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')).filter(l => l && !HIDDEN.test(l))
+  return mask(lines.join(' ').replace(/\s+/g, ' ')).slice(0, 120) || undefined
+}
+
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
 export function errSig(text: string): string | undefined {
-  const [first = '', next] = mask(text).split('\n').map(l => l.trim()).filter(l => l)
+  const [first = '', next] = text.split('\n').map(l => l.replace(EDGE_COLOUR, '')).filter(l => l)
   // A failed shell command opens with `Exit code N` whatever the cause: its first output line tells the causes apart.
   const code = first.match(/^Exit code (\d+)$/)
   // A markdown heading (`### Error` from Playwright MCP) names no cause either.
   const line = code || /^#{1,6}\s/.test(first) ? next : first
   if (!line || REJECTED.test(line)) return undefined
-  return (code ? `exit ${code[1]}: ` : '') + bare(line)
+  const shown = shownLine(line)
+  return shown && (code ? `exit ${code[1]}: ` : '') + bare(shown)
 }
 
 const bare = (line: string) => line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
@@ -120,9 +137,6 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
 const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
-// Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
-const EDGE_COLOUR = /^(?:\s|\u001b\[[\d;]*m)+|(?:\s|\u001b\[[\d;]*m)+$/g
 const MAX_CAUSE_LINE = 400
 const MIN_CAUSE_LETTERS = 12
 
@@ -131,8 +145,8 @@ const MIN_CAUSE_LETTERS = 12
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
   const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const shown = line?.replace(EDGE_COLOUR, '').replace(/\t/g, ' ')
-  const cause = shown && !HIDDEN.test(shown) ? bare(mask(shown)) : undefined
+  const shown = line && shownLine(line)
+  const cause = shown && bare(shown)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }
@@ -181,7 +195,7 @@ export function parseTranscript(id: string, text: string | Entry[]): SessionReco
         const body = textOf(b.content)
         if (b.is_error && !REJECTED.test(body)) {
           t.errors += 1
-          t.lastErr = mask(body.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+          t.lastErr = lastErrOf(body)
           addErr(rec, body)
           noteCause(rec, tool!, body, b.tool_use_id)
         }

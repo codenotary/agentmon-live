@@ -512,6 +512,32 @@ test('a line that hides characters names no cause: they can carry text nobody se
   expect(causeOf(`\u001b[31mError: login failed ${token}\u001b[0m`)).toBe('Error: login failed ***')
 })
 
+test('the older error items leave out lines that hide characters too, live and from a transcript', () => {
+  const token = `ghp_${'aB3'.repeat(12)}`
+  for (const c of ['\r', '\u200b', '\u{e0020}', '\u001b[31m']) {
+    const bad = `Error: login failed${c}${token.slice(0, 9)}${c}${token.slice(9)}`
+    expect(errSig(bad)).toBe(undefined)
+    expect(errSig(`Exit code 1\n${bad}`)).toBe(undefined)
+    const live = newRecord('s', 0)
+    tally(live, 'Bash', true, `Exit code 1\n${bad}\nsee the log`, 0)
+    const use = line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'Bash' }] } })
+    const read = parseTranscript('s', [use, line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: `Exit code 1\n${bad}\nsee the log` }] } })].join('\n'))
+    for (const r of [live, read]) {
+      expect(r.tools.Bash).toMatchObject({ errors: 1, lastErr: 'Exit code 1 see the log' })
+      expect(r.errs).toEqual({})
+    }
+  }
+  expect(errSig('\u001b[31mError: port 3000\tin use\u001b[0m\r')).toBe('Error: port # in use')
+  // A key spans lines: masked whole, as before.
+  const key = newRecord('k', 0)
+  tally(key, 'Bash', true, '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\nbad key', 0)
+  expect(key.tools.Bash?.lastErr).not.toContain('MII')
+})
+
+test('a recurring error goes into its draft as fenced data', () => {
+  for (const l of Object.values(LEARN)) expect(l.promptRecur('Error: x ``` y')).toContain(fenced('Error: x ``` y'))
+})
+
 test('a transcript keeps the last call of each cause, and only of tools that run code', () => {
   const use = (id: string, name: string) => line({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name }] } })
   const fail = (id: string) => line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'ModuleNotFoundError: No module named foo' }] } })
