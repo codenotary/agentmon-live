@@ -142,6 +142,9 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
 const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+// Node and Python print where an error came from, then mostly that source line, then the error.
+const SOURCE_AT = /^(?:File ".*", line \d+.*|\S+:\d+)$/
+const ERROR_NAME = /^[\w.]*(?:Error|Exception)\b/
 const MAX_CAUSE_LINE = 400
 const MIN_CAUSE_LETTERS = 12
 
@@ -149,7 +152,9 @@ const MIN_CAUSE_LETTERS = 12
 // shortcut: English error words only, and one line names the cause; add words when errors in other languages go unmatched.
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
-  const line = errorLines(text).find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
+  const lines = errorLines(text)
+  const isSource = (l: string, n: number) => SOURCE_AT.test(l) || (SOURCE_AT.test(lines[n - 1] ?? '') && !ERROR_NAME.test(l))
+  const line = lines.find((l, n) => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')) && !isSource(l, n))
   const cause = line && bare(line)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
