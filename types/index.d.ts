@@ -145,6 +145,8 @@ export type Insights = {
   // Successful reads by the main loop and edits by anyone, per path.
   reads: Record<string, number>
   edits: Record<string, number>
+  // Files another open session edited too, not committed when this one did, by path.
+  clashes?: Record<string, { id: string; at: number }>
   // Failures in a row per call (tool and its argument); a success clears it.
   fails: Record<string, number>
   // Failures this turn by error signature, across calls: one cause behind different calls.
