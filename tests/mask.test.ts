@@ -123,6 +123,8 @@ test('a value in escaped quotes is masked, inside a double-quoted string', () =>
   expect(mask('"{\\"token\\": \\"hunter two')).toBe('"{\\"token\\": \\"***')
   for (const s of ['echo "tests passed \\"all of them\\""', '"{\\"token\\": \\"\\", \\"name\\": \\"x\\"}"', '"{\\"sortKey\\": 1, \\"name\\": \\"x\\"}"']) expect(mask(s)).toBe(s)
   expect(hasSecret(`curl -d "{\\"password\\": \\"${['hunter4f9', 'a8c7d'].join('')}\\"}"`)).toBe(true)
+  // An escaped quote inside the value never ends it, also with an apostrophe after it.
+  for (const s of ['"{\\"token\\": \\"one\\\\\\"two it\'s three\\"} x"', '"{\\"token\\": \\"one\\\\\\"two three']) expect(mask(s)).not.toMatch(/one|two|three/)
   // The outer string ends before the value does: what comes after must not be paired with it.
   expect(mask('grep "token=\\"x" f; DB_PASS="hunter two" sh -c "echo \\"a\\""')).not.toContain('hunter')
   expect(mask('echo "token=\\"x"; sh -c "y \\"DB_PASS=hunter2"')).not.toContain('hunter')

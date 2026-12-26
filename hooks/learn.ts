@@ -154,7 +154,8 @@ export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
   const lines = errorLines(text)
   const isSource = (l: string, n: number) => SOURCE_AT.test(l) || (SOURCE_AT.test(lines[n - 1] ?? '') && !ERROR_NAME.test(l))
-  const line = lines.find((l, n) => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')) && !isSource(l, n))
+  const saysError = (l: string) => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, ''))
+  const line = lines.find((l, n) => saysError(l) && !isSource(l, n)) ?? lines.find(saysError)
   const cause = line && bare(line)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
