@@ -4,6 +4,7 @@ import type { Entry } from './bench'
 import { kilo, mask } from './format'
 import { BIG_RESULT_TOKENS, bump, estTokens, median, p90 } from './insights'
 import type { Insight } from './insights'
+import { CONTROL_OR_BIDI } from './label'
 import { LEARN } from './learn-strings'
 import { cfg } from './state'
 
@@ -128,7 +129,7 @@ const MIN_CAUSE_LETTERS = 12
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
   const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const cause = line && bare(mask(line.trim()))
+  const cause = line && bare(mask(line.replace(CONTROL_OR_BIDI, ' ').trim()))
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }
