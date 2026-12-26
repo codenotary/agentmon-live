@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Check, Task } from '../types'
+import type { Check, Files, Task } from '../types'
 import { attentionOf } from './attention'
 import type { Attention, Person } from './attention'
 import { PROMPT_CHURN_EDITS } from './bench'
@@ -81,7 +81,7 @@ export async function noteShellEdit($: EngineInterface, turn: Turn) {
 }
 
 const isTestEdited = (turn: Turn) => turn.testEdits.size > 0
-const projectRoot = (turn: Turn) => turn.root.replace(/\/+$/, '') || '/'
+export const projectRoot = (turn: Turn) => turn.root.replace(/\/+$/, '') || '/'
 
 // shortcut: a run in an edited test's package, or in a folder not known, counts, and one stands for all of them; upgrade when edits in two packages mislead.
 export async function noteTestRun($: EngineInterface, turn: Turn) {
@@ -136,6 +136,22 @@ export async function targetsOf($: EngineInterface, turn: Turn): Promise<Target[
   return [...byDir.values()]
 }
 
+export const openTaskLines = (list: readonly Task[]) => list.filter(k => k.status !== 'completed').map(k => `- ${k.status}: ${k.subject}`)
+
+export function checkLines(checked: readonly Check[], touched: Files): string[] {
+  const t = cfg.t
+  return checked.map(
+    c => `- ${c.kind}: ${c.result}${c.result !== 'running' && touched.editedAt > c.at ? ` (${t.stale})` : ''}${c.ran !== undefined ? ` · ${t.testsRan(c.ran, c.skipped ?? 0)}` : ''} · ${c.dir ? `${c.dir}: ` : ''}${c.command}`,
+  )
+}
+
+// What the record alone shows as left open; Fable has no part in it.
+export async function factGaps($: EngineInterface, turn: Turn, answer: string, planned: readonly Task[]): Promise<string[]> {
+  const [checked, list] = await Promise.all([read($, checks), read($, agents)])
+  const targets = await targetsOf($, turn)
+  return doneGaps(cfg.t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) })
+}
+
 // The request, this turn's subagents and the observed checks are kept whole; the trail gives way.
 async function material($: EngineInterface, turn: Turn): Promise<string> {
   const t = cfg.t
@@ -143,13 +159,9 @@ async function material($: EngineInterface, turn: Turn): Promise<string> {
   const agentLines = list
     .filter(a => isLive(a) || a.startedAt >= turn.startedAt)
     .map(a => `- ${a.type}: ${a.status}${a.tests ? ` · ${a.tests} (${t.reported})` : ''} · ${a.task}`)
-  const checkLines = checked.map(
-    c => `- ${c.kind}: ${c.result}${c.result !== 'running' && touched.editedAt > c.at ? ` (${t.stale})` : ''}${c.ran !== undefined ? ` · ${t.testsRan(c.ran, c.skipped ?? 0)}` : ''} · ${c.dir ? `${c.dir}: ` : ''}${c.command}`,
-  )
   const request = turn.prompt.slice(0, REQUEST_ROOM)
   const changed = [...turn.edited].slice(-50).join('\n')
-  const openLines = planned.filter(k => k.status !== 'completed').map(k => `- ${k.status}: ${k.subject}`)
-  const evidence = t.evidence(agentLines.join('\n'), checkLines.join('\n'), openLines.join('\n'))
+  const evidence = t.evidence(agentLines.join('\n'), checkLines(checked, touched).join('\n'), openTaskLines(planned).join('\n'))
   const room = MATERIAL_ROOM - t.material(request, '', changed).length - evidence.length
   let lines = turn.trail
   while (lines.length > 0 && lines.join('\n').length > room) lines = lines.slice(1)
@@ -163,9 +175,7 @@ export type Found = { lines: string[]; fix?: string; judged: boolean; person?: P
 // `judged` is false when no gap was found and Fable did not look (off, busy, failed, budget used): no verdict, not a pass.
 export async function openGaps($: EngineInterface, turn: Turn, answer: string): Promise<Found> {
   const t = cfg.t
-  const [checked, planned, list] = await Promise.all([read($, checks), read($, tasks), read($, agents)])
-  const targets = await targetsOf($, turn)
-  const lines = doneGaps(t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) })
+  const lines = await factGaps($, turn, answer, await read($, tasks))
   // Fable was not due here, so nothing went unjudged: only a call that got no answer leaves `person` unset.
   if (lines.length > 0 || cfg.advisorMode !== 'all') return { lines, judged: true, person: 'none' }
   const v = await consult($, t.askDone, `${await material($, turn)}${answer ? `\n\n${t.finalAnswer}:\n${mask(answer.slice(-8000)).slice(-4000)}` : ''}`)

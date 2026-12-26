@@ -38,6 +38,7 @@ Languages: English (default), German, French, Spanish, Chinese and Japanese.
 | `/agentmon steps <category>` | Shows one category of the turn steps alone in the pane: `you`, `model`, `shell`, `files`, `web`, `browser`, `agents`, `skills`, `hooks`, `mcp` or `memory`. `/agentmon steps` shows all again |
 | `/agentmon open` | Opens the web view in your browser (`o` in the pane; see Web view) |
 | `/agentmon review` | Opens the web view on its Review page (see Project review) |
+| `/agentmon handoff` | Copies a handoff for a new session, and shows it: your last request, the end of the last answer, the files edited, the last checks and what is open (see Session handoff) |
 | `/agentmon learn [dir]` | Learns from this project's past transcripts (or the `.jsonl` files in `dir`) |
 | `/agentmon memory` | Checks the memory and instruction files now and lists what it found: paths that no longer exist (absolute, `~/` and project-relative; `/tmp` is skipped), a memory with no `name` or `description`, a `description` that needs quotes, names used twice, `MEMORY.md` out of step, oversized or copied content |
 | `/agentmon bench` | Compares this project's sessions with and without the mod, and the last 7 days |
@@ -352,6 +353,16 @@ When this session edits a file that another open session edited too, a toast say
 - **The item stays** for up to two hours after the other session's edit, also once that is committed. `x` puts it away; another session on the same file brings a new one.
 - **Not seen:** edits made by shell commands, and the same file under two paths, such as a symlink. Two worktrees hold different files, so they never clash.
 - **What is kept:** `~/.claude/agentmon-live/edits/` holds hashed file paths, session ids and times. No file names and no content.
+
+### Session handoff
+
+Before `/clear`, or to go on in another session or agent, run `/agentmon handoff`. It copies a short Markdown text and shows it in the chat; paste it as the first message of the new session.
+
+- **What it holds:** the folder, the git branch and the path of the session's transcript; your last request and the end of the last answer (2,000 characters each); the files edited, newest first; the last test, lint, typecheck and build run, each marked when it is older than the last edit; open tasks, failed checks and what the done gate would send back, Fable's view left out.
+- **What it leaves out:** edits made by shell commands and earlier requests. The text says so, and that nothing recorded as open does not mean the work is done. The new session can look the rest up in the transcript, if it runs on the same machine.
+- **Run it before `/clear`:** afterwards there is nothing to hand off until your next prompt. The same goes for a session you just resumed.
+- **Secrets are masked** as in the pane. File names, the request and the answer are in the text, so read it before you paste it somewhere public. No model is called and nothing is saved.
+- **Copying** uses the terminal's clipboard. Where that does not work, select the text shown.
 
 ### Learning across sessions
 
