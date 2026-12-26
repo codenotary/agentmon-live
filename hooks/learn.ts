@@ -1,7 +1,7 @@
 import type { GapKind, Learned, MemFinding, SessionRecord, ToolTally } from '../types'
 import { benchOf, gapKinds, parseLines, textOf, upsertRow } from './bench'
 import type { Entry } from './bench'
-import { kilo, mask } from './format'
+import { errorHead, kilo, mask } from './format'
 import { BIG_RESULT_TOKENS, bump, estTokens, median, p90 } from './insights'
 import type { Insight } from './insights'
 import { LEARN } from './learn-strings'
@@ -107,30 +107,19 @@ const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
 // Colour codes and spaces at the ends of a line go, tabs become spaces.
 const plainLine = (line: string) => line.trim().replace(/^(?:\u001b\[[\d;]*m\s*)+|(?:\u001b\[[\d;]*m\s*)+$/g, '').trim().replace(/\t/g, ' ')
 
-// One line of output as it may be stored or drafted, masked; nothing when it hides characters.
-function shownLine(line: string): string | undefined {
-  const plain = plainLine(line)
-  return HIDDEN.test(plain) ? undefined : mask(plain)
-}
+// A quote that opens a value and does not close: the value may be a secret that goes on past the text there is.
+const OPEN_VALUE = /((?:^|[\s=:(,[{])(["']))(?:(?!\2).)+$/
 
-// Error text is read this far: a transcript's can run to megabytes.
-const ERROR_CHARS = 8000
-
-// The lines of an error, masked whole since a secret can span lines; none when any hides characters, as what is left could be part of a secret.
+// What may be stored or drafted of an error, by line. None when any line hides characters, as what is left could be part of a secret.
 function errorLines(text: string): string[] {
-  const head = text.slice(0, ERROR_CHARS)
-  // A word cut short may be a secret the mask no longer knows.
-  const whole = text.length > ERROR_CHARS ? head.slice(0, Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n')) + 1) : head
-  const lines = whole.split('\n').map(plainLine)
-  return lines.some(l => HIDDEN.test(l)) ? [] : mask(lines.join('\n')).split('\n').filter(l => l)
+  const lines = errorHead(text).split('\n').map(plainLine)
+  if (lines.some(l => HIDDEN.test(l))) return []
+  // Twice: the mask stops a quoted value at a line end, so the second time the lines are joined by a character that cannot be in them.
+  return mask(mask(lines.join('\n')).replaceAll('\n', '\v')).replace(OPEN_VALUE, '$1***').split('\v').filter(l => l)
 }
-
-// A quoted value that does not close on its line may be a secret that goes on below, which the mask cannot tell.
-const OPEN_VALUE = /([=:]\s*(["']))(?:(?!\2).)+$/
-const closed = (line: string) => line.replace(OPEN_VALUE, '$1***')
 
 function lastErrOf(text: string): string | undefined {
-  return closed(mask(errorLines(text).join(' ').replace(/\s+/g, ' '))).slice(0, 120).trim() || undefined
+  return mask(errorLines(text).join(' ').replace(/\s+/g, ' ')).slice(0, 120).trim() || undefined
 }
 
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
@@ -144,7 +133,7 @@ export function errSig(text: string): string | undefined {
   return (code ? `exit ${code[1]}: ` : '') + bare(line)
 }
 
-const bare = (line: string) => closed(line).replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
+const bare = (line: string) => line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
 
 const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|failure|cannot|can't|could not|unable to|not found|no such|denied|refused|timed out|undefined|unknown|invalid|missing|unexpected)\b/i
 // Totals and a runner's closing lines fit any failure, so they name no cause.
@@ -158,9 +147,8 @@ const MIN_CAUSE_LETTERS = 12
 // shortcut: English error words only, and one line names the cause; add words when errors in other languages go unmatched.
 export function causeOf(text: string): string | undefined {
   if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
-  const line = text.split('\n').find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
-  const shown = line && shownLine(line)
-  const cause = shown && bare(shown)
+  const line = errorLines(text).find(l => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, '')))
+  const cause = line && bare(line)
   // `Error: #` would match any other bare number.
   return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
 }

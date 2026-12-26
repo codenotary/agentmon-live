@@ -6,6 +6,7 @@ import { focusList } from '../hooks/insights'
 import { emptyBench, gapKinds } from '../hooks/bench'
 import { LANGUAGES } from '../hooks/i18n'
 import { causeOf, errSig, KEEP_SESSIONS, learnedItems, newRecord, parseTranscript, shapeLearned, tally, totals, upsert } from '../hooks/learn'
+import { errorHead } from '../hooks/format'
 import { LEARN } from '../hooks/learn-strings'
 import { workName, workRows } from '../hooks/learning'
 import { fenced } from '../hooks/lang/fenced'
@@ -559,6 +560,18 @@ test('colour at the edge of a line does not shield a secret, and a secret cut of
   // With nothing hidden, a value that goes on below keeps none of its first line; a closed one that is no secret stays.
   expect(stored('Error: bad config password="hunter\nsecond part"')).not.toContain('hunter')
   expect(stored('Error: cannot open file="notes" today')).toContain('notes')
+  for (const t of ['invalid password "hunter two\nthree"', 'Error: bad --password "hunter two\nthree"', 'password="hunter two\nunknown horse battery staple"', 'Error: password="hunter two\nunknown horse battery staple']) {
+    expect(stored(t)).not.toMatch(/hunter|horse/)
+  }
+  // An apostrophe opens nothing.
+  expect(stored("Error: can't open the file, it's gone")).toContain("can't open the file, it's gone")
+  // Cut as the live path cuts it: inside a token, with and without a space before.
+  for (const gap of [' ', '"', ',']) {
+    const cut = errorHead(`Error: unknown key${' x'.repeat(3980)}${gap}ghp_${'aB3'.repeat(12)}`)
+    expect(cut.length).toBeLessThan(8001)
+    expect(cut).not.toContain('ghp_')
+  }
+  expect(errorHead('short ghp_x')).toBe('short ghp_x')
   // Neither the length cap nor padding uncovers one.
   expect(stored(`${'\n'.repeat(7985)}ghp_${'aB3'.repeat(12)}`)).not.toContain('ghp_')
   expect(stored(`${' '.repeat(1001)}-----BEGIN PRI\u200bVATE KEY-----\nMIIabcdefBODY`)).not.toContain('MII')
