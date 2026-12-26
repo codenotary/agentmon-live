@@ -560,7 +560,7 @@ test('colour at the edge of a line does not shield a secret, and a secret cut of
   // With nothing hidden, a value that goes on below keeps none of its first line; a closed one that is no secret stays.
   expect(stored('Error: bad config password="hunter\nsecond part"')).not.toContain('hunter')
   expect(stored('Error: cannot open file="notes" today')).toContain('notes')
-  for (const t of ['invalid password "hunter two\nthree"', 'Error: bad --password "hunter two\nthree"', 'password="hunter two\nunknown horse battery staple"', 'Error: password="hunter two\nunknown horse battery staple']) {
+  for (const t of ['invalid password "hunter two\nthree"', 'Error: bad --password "hunter two\nthree"', 'password="hunter two\nunknown horse battery staple"', 'Error: password="hunter two\nunknown horse battery staple', 'Error: password="hunter two\ncan\'t open "x"']) {
     expect(stored(t)).not.toMatch(/hunter|horse/)
   }
   // An apostrophe opens nothing.

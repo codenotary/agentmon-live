@@ -115,7 +115,9 @@ function errorLines(text: string): string[] {
   const lines = errorHead(text).split('\n').map(plainLine)
   if (lines.some(l => HIDDEN.test(l))) return []
   // Twice: the mask stops a quoted value at a line end, so the second time the lines are joined by a character that cannot be in them.
-  return mask(mask(lines.join('\n')).replaceAll('\n', '\v')).replace(OPEN_VALUE, '$1***').split('\v').filter(l => l)
+  const masked = mask(mask(lines.join('\n')).replaceAll('\n', '\v')).replace(OPEN_VALUE, '$1***')
+  // By line as well: a quote further down can seem to close the value.
+  return masked.split('\v').map(l => l.replace(OPEN_VALUE, '$1***')).filter(l => l)
 }
 
 function lastErrOf(text: string): string | undefined {
