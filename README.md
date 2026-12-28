@@ -170,7 +170,7 @@ On another machine, forward the port under the same number and open the same add
 ## Why you want it
 
 - **See it happen.** Every agent, tool call and handoff, live in your browser, in the [agent flow](#overview). A shell command sent to the background stays listed as running until it ends.
-- **See where commands go.** A live map of the databases, SSH hosts, clusters and services the session's commands name.
+- **See where commands go.** A live map of the databases, SSH hosts, clusters and services the session's commands name, in [Destinations](#overview).
 - **Don't run out.** Cost, context and quota limits at a glance, and when `/clear` or `/compact` would save you money, how long the prompt cache still holds, and what the next prompt costs with it and without it. With `cacheAlert` on, a large idle session tells you shortly before its cache expires. Focus warns when your 5-hour or weekly limit fills faster than it resets, with the time left until it is full, and when the session's cost passes the amount you set (`costAlert`).
 - **Know when to step in.** It raises a waiting approval, a stuck subagent or a failure loop. Press `i` and it drafts the follow-up question for you.
 - **Go on in a fresh session.** `/agentmon handoff` copies your last request, the files edited, the last checks and what is open. Paste it after `/clear`.
@@ -204,6 +204,10 @@ Context, quotas, cache hits, cost and turns measured against their limits or you
 The agent flow shows who started whom, when each subagent handed back, the messages agents sent each other, and where a call failed. Dashed lanes are still running; dotted verticals are check runs, such as tests. Drag the strip on top to pick a time, or press 1, 5 or 15 min, and the waterfall below follows it.
 
 ![Agent flow: the main session starts six subagents, one reports failing tests, and two still run](docs/web/flow.png)
+
+**Destinations** shows the systems the session's commands reach, and the agents that ran them: databases, SSH hosts, network devices, clusters, web hosts, git remotes and MCP servers. A line moves while a call runs and is red when the last call there failed. Click a system for its calls. AgentMon reads the names from the command text of the last 500 calls. A command that does not say where it connects, such as `psql "$DATABASE_URL"`, shows as *unknown*, and connections made inside a script such as `./deploy.sh` do not show. The map appears with the first destination, for Claude Code sessions only. The [guide](docs/guide.md#web-view) has the details.
+
+![Destinations: lines from the main session through the project to a database, an SSH host in use now, a web host and a cluster where the last call failed, and one database marked unknown](docs/web/destinations.png)
 
 The waterfall shows every call in that time, nested under the agent that made it. A call goes by a short name, such as the description Claude gave a shell command or a file's last two path parts; the raw command is in the tooltip and the call's details. Beside it are what needs you, with buttons for failures, waiting, context and memory, what runs now and the turn step by step, and below it where each turn's time went.
 
