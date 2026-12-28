@@ -132,6 +132,19 @@ for (const b of buttons) await b.click()
 const texts = await page.$$eval('.help-text', list => list.length)
 if (texts !== widgets) problems.push(`help: opened ${texts} of ${widgets} texts`)
 
+// The map names what the calls reached; a destination lists its calls, and a call opens its details.
+const dest = page.locator('[data-testid=destinations]')
+const destText = (await dest.count()) ? await dest.innerText() : ''
+if (!destText.includes('admin@web2') || !destText.includes('shop-db1')) problems.push('destinations: the map does not name what the calls reached')
+else {
+  const host = dest.locator('button[aria-expanded]', { hasText: 'admin@web2' })
+  await host.click()
+  if (await host.getAttribute('aria-expanded') !== 'true') problems.push('destinations: a click did not open the destination')
+  await dest.getByRole('button', { name: 'ssh admin@web2 uptime' }).click()
+  if (!await page.locator('[data-testid=drawer]').isVisible()) problems.push('destinations: a listed call did not open its details')
+  await page.keyboard.press('Escape')
+}
+
 // Dragging on the flow's strip picks a time and leaves Follow; Follow comes back; a lane name filters Tool calls.
 await page.$eval('[data-testid=flow-brush]', el => el.scrollIntoView({ block: 'center' }))
 const strip = await page.locator('[data-testid=flow-brush]').boundingBox()

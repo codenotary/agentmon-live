@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { AGENT_ROWS, elapsedOf, endOf, groupLines, linesOf, medianOf, pipsOf, shownItems, sortLines, totalsOf } from '../../web/src/agents.ts'
 import { alertOf, keepEvents, keptEvents, kindOf, nextEvents, splitEvents } from '../../web/src/events.ts'
 import { agentNames, attentionTone, compactTone, pathIn, blockedOf, callTime, chipsWith, kilo, countWord, editsSinceGreen, lastGreenAt, MAIN_KEY, nextRow, traceResult, whoKey, SECTION_KEYS, parseIds, pushPoint, resultOf, sessionNames, stateOf, tailOf, titleFor, toolGroup, whoOf } from '../../web/src/format.ts'
+import { destMapOf } from '../../web/src/dest.ts'
 import { fileGroups } from '../../web/src/files.ts'
 import { chipCounts, foldAgents, logRows, matchesChip, sameRow, stripOf } from '../../web/src/logrows.ts'
 import { currentOf, quietIds, sessionOfSlot, silentIds, staysAway, withLive, withoutSessions, withSnapshot } from '../../web/src/sessions.ts'
@@ -1217,4 +1218,51 @@ test('the sound of all sessions: a note per new call by kind, cues when a sessio
   assert.equal(new Set(Object.values(NOTE)).size, Object.keys(NOTE).length)
   assert.equal(humOf(0).gain, 0)
   assert.ok(humOf(60).gain > humOf(10).gain && humOf(60).cutoff > humOf(10).cutoff)
+})
+
+const to = (kind, name) => ({ dest: [{ kind, ...(name ? { name } : {}), source: 'command' }] })
+
+test('calls group by the system they reached, the latest first', () => {
+  const trace = [
+    call('a', MAIN, 1, { ms: 5, ...to('ssh', 'web2') }),
+    call('b', 'Explore', 2, { ms: 5, agentId: 'x1', isFailed: true, ...to('ssh', 'web2') }),
+    call('c', MAIN, 3, to('db')),
+    call('d', MAIN, 4, { ms: 5 }),
+  ]
+  const m = destMapOf({ trace, active: [{ id: 'c' }] })
+  assert.deepEqual(m.rows.map(r => [r.kind, r.name, r.n, r.failed, r.isLastFailed, r.isRunning, r.agents]), [
+    ['db', undefined, 1, 0, false, true, ['main']],
+    ['ssh', 'web2', 2, 1, true, false, ['main', 'x1']],
+  ])
+  assert.deepEqual(m.rows[1].calls.map(c => c.id), ['b', 'a'])
+  assert.deepEqual(m.agents, [{ key: 'main', n: 2, isRunning: true }, { key: 'x1', n: 1, isRunning: false }])
+})
+
+test('a denied call reached nothing, and an older session has no destinations', () => {
+  const none = { agents: [], rows: [], more: [] }
+  assert.deepEqual(destMapOf({ trace: [call('a', MAIN, 1, { isDenied: true, ...to('ssh', 'web2') })], active: [] }), none)
+  assert.deepEqual(destMapOf({ trace: [call('a', MAIN, 1)], active: [] }), none)
+  assert.deepEqual(destMapOf({ active: [] }), none)
+})
+
+test('past six destinations the oldest fold', () => {
+  const m = destMapOf({ trace: Array.from({ length: 8 }, (_, i) => call(`c${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) })), active: [] })
+  assert.deepEqual([m.rows.length, m.more.map(r => r.name)], [6, ['h1', 'h0']])
+})
+
+test('a call that waits for approval has reached nothing yet', () => {
+  const trace = [call('a', MAIN, 1, { ms: 1, ...to('ssh', 'web2') }), call('b', MAIN, 2, to('ssh', 'prod'))]
+  assert.deepEqual(destMapOf({ trace, active: [{ id: 'b', isAsking: true }] }).rows.map(r => r.name), ['web2'])
+  assert.deepEqual(destMapOf({ trace, active: [{ id: 'b', isAsking: false }] }).rows.map(r => [r.name, r.isRunning]), [['prod', true], ['web2', false]])
+})
+
+test('held destinations keep their places while their numbers move on', () => {
+  const seen = Array.from({ length: 6 }, (_, i) => call(`c${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) }))
+  const first = destMapOf({ trace: seen, active: [] })
+  const held = first.rows.map(r => r.key)
+  const next = destMapOf({ trace: [...seen, call('n', MAIN, 10, { ms: 1, ...to('ssh', 'new') }), call('m', MAIN, 11, { ms: 1, ...to('ssh', 'h0') })], active: [] }, held)
+  assert.deepEqual(next.rows.map(r => [r.name, r.n]), [['h5', 1], ['h4', 1], ['h3', 1], ['h2', 1], ['h1', 1], ['h0', 2]])
+  assert.deepEqual(next.more.map(r => r.name), ['new'])
+  // A held one whose calls have left the trace goes.
+  assert.deepEqual(destMapOf({ trace: seen.slice(1), active: [] }, held).rows.map(r => r.name), ['h5', 'h4', 'h3', 'h2', 'h1'])
 })

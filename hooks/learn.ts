@@ -141,7 +141,9 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 // Totals and a runner's closing lines fit any failure, so they name no cause.
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
-const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+const NOT_RUN = /^(?:Permission for this|Permission to use |This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+// Only by how the text starts: a command's own output comes after its exit code, and an MCP server words its whole error itself.
+export const wasRefused = (tool: string, error: string) => !tool.startsWith('mcp__') && (/^The user doesn't want to proceed/.test(error.trim()) || NOT_RUN.test(error.trim()))
 // Node and Python print where an error came from, then mostly that source line, then the error.
 const SOURCE_AT = /^(?:File ".*", line \d+.*|\S+:\d+)$/
 const ERROR_NAME = /^[\w.]*(?:Error|Exception)\b/

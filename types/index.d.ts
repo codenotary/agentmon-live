@@ -214,12 +214,16 @@ export type View = 'git' | 'shell' | 'mcp'
 // `result` is `running` from the moment the call starts until it reports back; `error` holds its error text.
 export type Call = { id?: string; at: number; who: string; view: View; what: string; label?: string; result: string; error?: string; agentId?: string }
 
+// A system a call reaches; without a `name` the call does not say which. `source`: read from the call's text, or seen as a connection.
+export type DestKind = 'db' | 'ssh' | 'net' | 'k8s' | 'web' | 'git' | 'mcp'
+export type Destination = { kind: DestKind; name?: string; source: 'command' | 'observed' }
+
 // Every tool call of the session, for the web view's waterfall; `ms` once it reported back.
 // `to` is a SendMessage's recipient, as the call names it.
 // `test`: the call ran tests, and how they ended. `git`: what it did in git, each once it is done. `kind`: what a call of another agent did, whose tool names the page does not know.
 // `files`: the file a call reads or edits, or the ones a shell command of the main session changed, from the session's folder; absent where nothing says.
 export type GitStep = 'commit' | 'push' | 'pr'
-export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[]; test?: Pick<Check, 'result' | 'ran'>; git?: GitStep[]; kind?: 'read' | 'edit' | 'execute' }
+export type TraceCall = { id: string; at: number; who: string; tool: string; what: string; label?: string; ms?: number; isFailed?: boolean; isDenied?: boolean; isMemory?: boolean; error?: string; agentId?: string; to?: string; files?: string[]; test?: Pick<Check, 'result' | 'ran'>; git?: GitStep[]; dest?: Destination[]; kind?: 'read' | 'edit' | 'execute' }
 
 export type CheckKind = 'test' | 'lint' | 'typecheck' | 'build'
 
@@ -346,7 +350,7 @@ export type WebSnapshot = {
 }
 
 // A web view Claude writes to `~/.claude/agentmon-live/views/<name>.json`: the page draws it from its own catalog only. Pointers are JSON pointers into `WebSnapshot`.
-export type ViewPanel = 'Instruments' | 'Flow' | 'Waterfall' | 'TurnClock' | 'Events' | 'Running' | 'Steps' | 'Calls' | 'Insights' | 'Checks' | 'Tasks' | 'Agents' | 'Files' | 'Log'
+export type ViewPanel = 'Instruments' | 'Flow' | 'Destinations' | 'Waterfall' | 'TurnClock' | 'Events' | 'Running' | 'Steps' | 'Calls' | 'Insights' | 'Checks' | 'Tasks' | 'Agents' | 'Files' | 'Log'
 export type ViewFormat = 'usd' | 'count' | 'dur' | 'pct' | 'time'
 export type ViewAgg = 'sum' | 'avg' | 'min' | 'max' | 'count'
 // One test on a row's field; all of a block's tests must hold.

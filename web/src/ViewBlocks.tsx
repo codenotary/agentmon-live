@@ -7,6 +7,7 @@ import { fill } from './kpi.ts'
 import type { Labels, Page } from './labels.ts'
 import { Agents } from './panels/Agents.tsx'
 import { Calls } from './panels/Calls.tsx'
+import { Destinations } from './panels/Destinations.tsx'
 import { Events } from './panels/Events.tsx'
 import { Files } from './panels/Files.tsx'
 import { Flow } from './panels/Flow.tsx'
@@ -29,6 +30,7 @@ type Props = { s: WebSnapshot; l: Labels; p: Page; events: FeedEvent[]; trend: T
 const PANEL: Record<ViewPanel, (x: Props) => ReactNode> = {
   Instruments: x => <Instruments s={x.s} p={x.p} trend={x.trend} />,
   Flow: x => <Flow s={x.s} l={x.l} />,
+  Destinations: x => <Destinations s={x.s} l={x.l} />,
   Waterfall: x => <Waterfall s={x.s} l={x.l} />,
   TurnClock: x => <TurnClock s={x.s} l={x.l} />,
   Events: x => <Events list={x.events} p={x.p} />,
