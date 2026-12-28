@@ -229,6 +229,12 @@ button.wf-row:hover { background: var(--surface-2); }
 .flow-call:hover, .flow-call:focus-visible { background: var(--surface); }
 .flow-count { font: 400 8px var(--font-mono); fill: var(--surface); pointer-events: none; }
 .flow-arc { stroke-width: 1.5; stroke-opacity: .6; stroke-dasharray: 1; animation: arc-in .3s ease-out; transition: stroke-opacity .15s; }
+.dest-node { position: absolute; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 12px; text-align: left; }
+.dest-node[data-live] { border-color: var(--signal); }
+.dest-pick { cursor: pointer; transition: background-color .15s; }
+.dest-pick:hover, .dest-pick[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
+.dest-live { stroke-dasharray: 5 5; animation: dest-move .8s linear infinite; }
+@keyframes dest-move { to { stroke-dashoffset: -10; } }
 .flow-arc.hot { stroke-opacity: 1; }
 /* A message, not a start or a hand-back: dashed, in units of the path's length of 1. */
 .flow-msg { stroke-dasharray: .03 .02; }

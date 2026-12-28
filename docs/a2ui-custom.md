@@ -26,7 +26,7 @@ A2UI (a2ui.org) lets an agent describe UI as declarative JSON: data, not code. A
 - Built-in section ids: `overview`, `calls`, `verification`, `agents`, `files`, `log`. A built-in section with no `blocks` renders as it does today. Sections are ordered as listed. Built-in sections that are not listed come after the listed ones, so a view never loses data. `hidden: true` hides a section.
 - Any other id is a custom section. It needs `label` and `blocks`, gets a generic icon, and has no `g` key.
 - `blocks` catalog:
-  - `{ "panel": <name> }` embeds an existing panel: Instruments, Flow, Waterfall, TurnClock, Events, Running, Steps, Calls, Insights, Checks, Tasks, Agents, Files, Log.
+  - `{ "panel": <name> }` embeds an existing panel: Instruments, Flow, Destinations, Waterfall, TurnClock, Events, Running, Steps, Calls, Insights, Checks, Tasks, Agents, Files, Log.
   - Widgets: `Row`, `Column`, `Card` (`title`, `children`), `Text` (`text`), `Stat` (`label`, `value`, `format`), `List` (`label`, `items`, `field`, `max`), `Sparkline` (`label`, `points`).
   - Bindings are JSON pointers (RFC 6901) into `WebSnapshot` (`types/index.d.ts`). A pointer that finds nothing shows a dash.
   - Formats: `usd`, `count`, `dur`, `pct`, reusing `web/src/format.ts`.

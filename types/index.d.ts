@@ -350,7 +350,7 @@ export type WebSnapshot = {
 }
 
 // A web view Claude writes to `~/.claude/agentmon-live/views/<name>.json`: the page draws it from its own catalog only. Pointers are JSON pointers into `WebSnapshot`.
-export type ViewPanel = 'Instruments' | 'Flow' | 'Waterfall' | 'TurnClock' | 'Events' | 'Running' | 'Steps' | 'Calls' | 'Insights' | 'Checks' | 'Tasks' | 'Agents' | 'Files' | 'Log'
+export type ViewPanel = 'Instruments' | 'Flow' | 'Destinations' | 'Waterfall' | 'TurnClock' | 'Events' | 'Running' | 'Steps' | 'Calls' | 'Insights' | 'Checks' | 'Tasks' | 'Agents' | 'Files' | 'Log'
 export type ViewFormat = 'usd' | 'count' | 'dur' | 'pct' | 'time'
 export type ViewAgg = 'sum' | 'avg' | 'min' | 'max' | 'count'
 // One test on a row's field; all of a block's tests must hold.

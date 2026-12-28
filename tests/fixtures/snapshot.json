@@ -325,7 +325,18 @@
       "allMapHint": "Click a session to see it, double-click to open it",
       "allSoundOn": "Sound on",
       "allSoundOff": "Sound off",
-      "allSoundHint": "Hear the sessions: a note for each call, pitched by its kind of tool, a knock when one fails, a chime when one waits for you, a falling tone for an urgent item, a chord when one finishes; the hum under it grows with the calls a minute."
+      "allSoundHint": "Hear the sessions: a note for each call, pitched by its kind of tool, a knock when one fails, a chime when one waits for you, a falling tone for an urgent item, a chord when one finishes; the hum under it grows with the calls a minute.",
+      "dest": "Destinations",
+      "destUnknown": "unknown",
+      "destMore": "+{n} more",
+      "destDb": "database",
+      "destSsh": "SSH",
+      "destNet": "network device",
+      "destK8s": "cluster",
+      "destWeb": "web",
+      "destGit": "git",
+      "destMcp": "MCP",
+      "helpDest": "The systems this session's commands reach, read from the command text. Unknown means the command does not say where it connects. Connections made inside scripts are not seen, so this list can be incomplete."
     },
     "status": {
       "running": "running",
@@ -1155,6 +1166,53 @@
     "isGreen": true
   },
   "trace": [
+    {
+      "id": "d1",
+      "at": 1793801300000,
+      "who": "main session",
+      "tool": "Bash",
+      "what": "ssh admin@web2 uptime",
+      "ms": 900,
+      "dest": [
+        {
+          "kind": "ssh",
+          "name": "admin@web2",
+          "source": "command"
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "at": 1793801310000,
+      "who": "main session",
+      "tool": "Bash",
+      "what": "psql -h shop-db1 -c 'select 1'",
+      "ms": 400,
+      "isFailed": true,
+      "error": "connection refused",
+      "dest": [
+        {
+          "kind": "db",
+          "name": "shop-db1",
+          "source": "command"
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "at": 1793801320000,
+      "who": "main session",
+      "tool": "Bash",
+      "what": "curl -s https://build-artifacts-and-release-mirror-01.internal.example-corp./v1",
+      "ms": 700,
+      "dest": [
+        {
+          "kind": "web",
+          "name": "build-artifacts-and-release-mirror-01.internal.example-corp.",
+          "source": "command"
+        }
+      ]
+    },
     {
       "id": "r3-0",
       "at": 1793802583000,

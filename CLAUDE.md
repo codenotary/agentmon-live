@@ -31,6 +31,7 @@ After a change in `web/`, also run `node scripts/web-shot.mjs <out dir>` (setup 
 - `hooks/insights.ts`: Focus rules and thresholds.
 - `hooks/handoff.ts`: `/agentmon handoff`, the text to paste into a new session, from the facts `hooks/done.ts` gathers.
 - `hooks/clash.ts`: the same-file warning: when each session last edited a file, in small files under `~/.claude/agentmon-live/edits/` that all sessions share. `hooks/git.ts`: every git call of the hooks except the clash check's and the web view's branch name; `isPlainRepo` guards those that could start a program a repo's config names (`server/review.mjs` holds a copy of its list).
+- `hooks/dest.ts`: reads the systems a call reaches from its full command (pure, `destinationsOf`), stored as `dest` on the trace row. `web/src/dest.ts` groups them for `web/src/panels/Destinations.tsx`.
 - `hooks/learn.ts` (pure rules, `parseTranscript`), `hooks/learning.ts` (store, `/agentmon learn|memory|bench`), `hooks/bench.ts` (self benchmark: per-prompt numbers, transcript parse, report).
 - `hooks/gate.ts`, `hooks/advisor.ts`: done-gate facts and the Fable call. `hooks/attention.ts`: the attention score (pure: weights and formula), tested from `tests/attention.test.ts`; `attentionFor` in `hooks/done.ts` gathers its facts.
 - `hooks/testreview.ts`: spots test-file edits that take checks out, for a review item beside the green run; fixtures in `tests/fixtures/weakened-tests.ts`.

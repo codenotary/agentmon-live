@@ -170,6 +170,7 @@ On another machine, forward the port under the same number and open the same add
 ## Why you want it
 
 - **See it happen.** Every agent, tool call and handoff, live in your browser, in the [agent flow](#overview). A shell command sent to the background stays listed as running until it ends.
+- **See where commands go.** A live map of the databases, SSH hosts, clusters and services the session's commands name.
 - **Don't run out.** Cost, context and quota limits at a glance, and when `/clear` or `/compact` would save you money, how long the prompt cache still holds, and what the next prompt costs with it and without it. With `cacheAlert` on, a large idle session tells you shortly before its cache expires. Focus warns when your 5-hour or weekly limit fills faster than it resets, with the time left until it is full, and when the session's cost passes the amount you set (`costAlert`).
 - **Know when to step in.** It raises a waiting approval, a stuck subagent or a failure loop. Press `i` and it drafts the follow-up question for you.
 - **Go on in a fresh session.** `/agentmon handoff` copies your last request, the files edited, the last checks and what is open. Paste it after `/clear`.

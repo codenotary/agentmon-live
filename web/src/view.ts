@@ -1,7 +1,7 @@
 import type { ViewAgg, ViewBlock, ViewColumn, ViewFormat, ViewLevels, ViewList, ViewNote, ViewPanel, ViewQuery, ViewSection, ViewTest, WebView } from '../../types/index'
 import { callTime, hhmm, kilo, levelOf, SECTION_KEYS, usdText, type Tone } from './format.ts'
 
-export const PANELS: readonly ViewPanel[] = ['Instruments', 'Flow', 'Waterfall', 'TurnClock', 'Events', 'Running', 'Steps', 'Calls', 'Insights', 'Checks', 'Tasks', 'Agents', 'Files', 'Log']
+export const PANELS: readonly ViewPanel[] = ['Instruments', 'Flow', 'Destinations', 'Waterfall', 'TurnClock', 'Events', 'Running', 'Steps', 'Calls', 'Insights', 'Checks', 'Tasks', 'Agents', 'Files', 'Log']
 // The colour tokens of `theme.css`; a test holds this list to that file.
 export const TOKENS: readonly string[] = ['--page', '--surface', '--surface-1', '--surface-2', '--surface-3', '--header', '--line', '--line-soft', '--line-input', '--ink', '--heading', '--ink-2', '--ink-3', '--signal', '--signal-bright', '--signal-soft', '--good', '--warn', '--bad', '--good-soft', '--warn-soft', '--bad-soft', '--info', '--info-line', '--ramp-1', '--ramp-2', '--ramp-3', '--ramp-4', '--ramp-5', '--ramp-other']
 // The page's own sections; `Nav.tsx` draws them in this order.
