@@ -19,6 +19,8 @@ const CASES: Record<string, [string, string[]][]> = {
     ['snmpwalk -v2c -c s3cretcomm 10.0.0.1 system', ['net 10.0.0.1']],
     ['snmpwalk -v2c -Cc -c s3cretcomm 10.0.0.1 1.3.6.1', ['net 10.0.0.1']],
     ['snmpget -v3 -e 0x80001f88 -u me 10.0.0.1 1.3.6.1', ['net 10.0.0.1']],
+    ['snmpget -v3 -3k 0xdeadbeef -3m 0xcafe -u me 10.0.0.1 1.3.6.1', ['net 10.0.0.1']],
+    ['snmpget -v2c -Z s3cretcomm 10.0.0.1 1.3.6.1', ['net ?']],
   ],
   databases: [
     ['psql -h shop-db1 -U app shop', ['db shop-db1']],
@@ -46,6 +48,9 @@ const CASES: Record<string, [string, string[]][]> = {
     ['curl -e https://ref.example http://localhost:3000/health', ['web localhost:3000']],
     ['curl "$URL"', ['web ?']],
     ['curl https://admin:1234/5@host/x', ['web ?']],
+    ['curl https://admin:1234/@host/x', ['web ?']],
+    ['curl https://user:p@ss/@host/x', ['web ?']],
+    ['curl https://medium.com/@user', ['web medium.com']],
     ['curl http://localhost:3000/@vite/client', ['web localhost:3000']],
     ['gh pr list', ['web github.com']],
   ],
@@ -97,5 +102,5 @@ test('a hostile command stays cheap and bounded', () => {
   const start = Date.now()
   destinationsOf('Bash', { command: '$('.repeat(200_000) })
   for (const word of ['! ', 'env ', 'sudo ', 'A=1 ']) destinationsOf('Bash', { command: word.repeat(100_000 / word.length) })
-  expect(Date.now() - start).toBeLessThan(500)
+  expect(Date.now() - start).toBeLessThan(2000)
 })

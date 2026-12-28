@@ -174,11 +174,14 @@ function found(kind: DestKind, name: string | undefined): Found {
   return HOST.test(text) ? { kind, name: clean(mask(text), MAX_NAME) } : { kind }
 }
 
-// The login and host of a URL. Empty when an `@` follows later: then what looks like the host may be a password's start.
+// A dev server's own paths, such as `localhost:3000/@vite/client`.
+const DEV_PATH = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}):\d+\/@[^@]*$/i
+
+// The login and host of a URL. Empty when an `@` follows a login or a port: then what looks like the host may be a password's start.
 function authorityOf(url: string): string {
   const text = url.replace(URL_START, '')
   const authority = text.split(/[/?#]/)[0]!
-  return authority.includes(':') && /[^/]@/.test(text.slice(authority.length)) ? '' : authority
+  return /[:@]/.test(authority) && text.slice(authority.length).includes('@') && !DEV_PATH.test(text) ? '' : authority
 }
 
 function dbUrlHost(url: string): string | undefined {
@@ -210,8 +213,11 @@ function copy(words: string[], valued: string, long: string[] = []): Found[] {
 }
 
 function snmp(words: string[]): Found[] {
-  const { rest: [agent] } = argsOf(words, 'vculaAxXnOrtmMe', [], { attached: 'C' })
-  return agent ? [found('net', noPort(agent.replace(/^(udp|tcp)6?:/, '')))] : []
+  const { flags, rest: [agent] } = argsOf(words, 'vculaAxXnOrtmMekK', [], { attached: 'C' })
+  if (!agent) return []
+  // An option not known here may take a secret as its value, which would then stand where the host does.
+  const isClear = [...flags.keys()].every(f => /^[vculaAxXnOrtmMekKC3d]$/.test(f)) && !/^0x/i.test(agent)
+  return [isClear ? found('net', noPort(agent.replace(/^(udp|tcp)6?:/, ''))) : { kind: 'net' }]
 }
 
 function psql(words: string[], env: Env): Found[] {
