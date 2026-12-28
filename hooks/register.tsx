@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
-import type { Actor, Card, Check, CheckKind, Files, Insights, LogLine, Task, TurnTime } from '../types'
+import type { Actor, Card, Check, CheckKind, Destination, Files, Insights, LogLine, Task, TurnTime } from '../types'
 import { addNote } from './advisor'
 import { shellChanges } from './git'
 import { isDoc, parseTestRules, testCfg } from './gate'
@@ -12,6 +12,7 @@ import { attentionFor, benchPrompt, checkNow, MIN_TOOLS_FOR_DONE_CHECK, noteShel
 import { isTestPath, NOTHING, weakeningOf } from './testreview'
 import type { Found, Turn } from './done'
 import { debug, debugPath, openDebugLog, saveDebugLog } from './debuglog'
+import { destinationsOf } from './dest'
 import { FEEDBACK_TOOL, holdDraft, loadFeedback, registerFeedback } from './feedback'
 import { build, checkRelease, refreshBase, watchBase } from './release'
 import { category, clean, labelOf, tallies } from './label'
@@ -75,6 +76,15 @@ let reconciledAt = 0
 let isBaseWatched = false
 // How often the redraw loop asks the engine which agents still run.
 const RECONCILE_MS = 5000
+
+// The map can do without a call's destinations; the call cannot wait on or fail over them.
+function safeDestinations(tool: string, call: object): Destination[] {
+  try {
+    return destinationsOf(tool, call)
+  } catch {
+    return []
+  }
+}
 
 // A new run replaces its check: the pass before it stays known until this one ends.
 function greenOf(all: readonly Check[], kind: Check['kind']): { greenAt?: number } {
@@ -749,6 +759,7 @@ export const register: Register = on => {
     const name = labelOf(e.tool, e, t)
     // Only when it says something, and something else: a record without a label shows `what`.
     const label = name && name !== what ? { label: name } : {}
+    const dest = safeDestinations(e.tool, e)
     const callId = e.tool_use_id ?? `call-${++callCount}`
     const [list, m, startedAt] = await Promise.all([read($, agents), read($, main), $.clock.now()])
     const caller = e.agentId === undefined ? undefined : list.find(a => a.id === e.agentId)
@@ -796,7 +807,7 @@ export const register: Register = on => {
       update($, stats, v => ({ ...v, calls: (v.calls ?? 0) + 1 })),
       id !== undefined && update($, agents, all => all.map(a => (a.id === id ? { ...a, tools: a.tools + 1, others: (a.others ?? 0) + (cat === 'read' || cat === 'search' ? 0 : 1), files: agentFiles, lastAt: startedAt } : a))),
       tab && update($, calls, all => trimCalls([...all, { id: callId, at: startedAt, who, view: tab, what, ...label, result: 'running', ...(id === undefined ? {} : { agentId: id }) }])),
-      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(path ? { files: traceFiles([path], cwd) } : {}), ...(scopes.length > 0 ? { test: { result: 'running' as const } } : {}) }].slice(-KEEP_TRACE)),
+      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(dest.length ? { dest } : {}), ...(path ? { files: traceFiles([path], cwd) } : {}), ...(scopes.length > 0 ? { test: { result: 'running' as const } } : {}) }].slice(-KEEP_TRACE)),
       found.length > 0 &&
         update($, checks, all => [
           ...all.filter(c => !found.some(f => f.kind === c.kind)),
