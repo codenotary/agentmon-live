@@ -141,7 +141,8 @@ const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|
 // Totals and a runner's closing lines fit any failure, so they name no cause.
 const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
 // A permission or a hook stopped the call: nothing ran.
-const NOT_RUN = /^(?:Permission for this|This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+const NOT_RUN = /^(?:Permission for this|Permission to use |This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+export const wasRefused = (error: string) => REJECTED.test(error.trim()) || NOT_RUN.test(error.trim())
 // Node and Python print where an error came from, then mostly that source line, then the error.
 const SOURCE_AT = /^(?:File ".*", line \d+.*|\S+:\d+)$/
 const ERROR_NAME = /^[\w.]*(?:Error|Exception)\b/
@@ -151,7 +152,7 @@ const MIN_CAUSE_LETTERS = 12
 // The first output line that reads as an error, bared as `errSig` does. `errSig` takes the first line, which is often a step that passed.
 // shortcut: English error words only, and one line names the cause; add words when errors in other languages go unmatched.
 export function causeOf(text: string): string | undefined {
-  if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
+  if (wasRefused(text)) return undefined
   const lines = errorLines(text)
   const isSource = (l: string, n: number) => SOURCE_AT.test(l) || (SOURCE_AT.test(lines[n - 1] ?? '') && !ERROR_NAME.test(l))
   const saysError = (l: string) => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, ''))

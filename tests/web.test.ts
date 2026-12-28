@@ -260,6 +260,30 @@ test('a call carries the systems it reached', async ($, on) => {
   ])
 })
 
+test('a refused call reached nothing, a failed one did', async ($, on) => {
+  withOptions(on, {})
+  const clock = mock.clock(on)
+  engine(on)
+  const sent = posts(on)
+  const said: Record<string, string> = {
+    'ssh a': "The user doesn't want to proceed with this tool use. The tool use was rejected",
+    'ssh b': 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: x',
+    'ssh c': "Claude requested permissions to use Bash, but you haven't granted it yet.",
+    'ssh d': 'Exit code 255\nadmin@d: Permission denied (publickey).',
+  }
+  on('tool.call', (_, e) => ({ result: {}, isError: true, text: said[String((e as { command?: string }).command)] }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await $.turn.start({ text: 'work', turnId: 'm1' } as never)
+  for (const command of Object.keys(said)) await $.tool.call({ tool: 'Bash', command })
+  await clock.advance(1000)
+  await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' } as never)
+  await clock.advance(600)
+  await clock.settle()
+  expect(lastSnapshot(sent).trace?.map(c => c.dest?.[0]?.name)).toEqual([undefined, undefined, undefined, 'd'])
+})
+
 test('a call says whether it ran tests and how they ended, and a turn that was sent back says so', async ($, on) => {
   withOptions(on, {})
   const clock = mock.clock(on)

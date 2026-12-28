@@ -17,6 +17,8 @@ const CASES: Record<string, [string, string[]][]> = {
   'network devices': [
     ['ssh admin@10.0.0.1 "show running-config"', ['net admin@10.0.0.1']],
     ['snmpwalk -v2c -c s3cretcomm 10.0.0.1 system', ['net 10.0.0.1']],
+    ['snmpwalk -v2c -Cc -c s3cretcomm 10.0.0.1 1.3.6.1', ['net 10.0.0.1']],
+    ['snmpget -v3 -e 0x80001f88 -u me 10.0.0.1 1.3.6.1', ['net 10.0.0.1']],
   ],
   databases: [
     ['psql -h shop-db1 -U app shop', ['db shop-db1']],
@@ -24,6 +26,8 @@ const CASES: Record<string, [string, string[]][]> = {
     ['PGHOST=shop-db1 psql shop', ['db shop-db1']],
     ['psql "postgres://app:hunter2@shop-db1:5432/shop?sslmode=require"', ['db shop-db1']],
     ['psql "$DATABASE_URL"', ['db ?']],
+    ['psql postgres://admin:S3cr@et/9x@db1/app', ['db ?']],
+    ['psql postgres://admin:12/3@db1/app', ['db ?']],
     ['psql shop', ['db ?']],
     ['psql --version', []],
     ['mysql -hshop-db2 -phunter2', ['db shop-db2']],
@@ -41,12 +45,15 @@ const CASES: Record<string, [string, string[]][]> = {
     ['curl -s -H "Origin: https://a.example" https://u:p@api.example.com/v1?token=x', ['web api.example.com']],
     ['curl -e https://ref.example http://localhost:3000/health', ['web localhost:3000']],
     ['curl "$URL"', ['web ?']],
+    ['curl https://admin:1234/5@host/x', ['web ?']],
+    ['curl http://localhost:3000/@vite/client', ['web localhost:3000']],
     ['gh pr list', ['web github.com']],
   ],
   git: [
     ['git -C repo push origin main', ['git origin']],
     ['git clone git@github.com:codenotary/x.git', ['git github.com']],
     ['git push', ['git ?']],
+    ['git clone https://admin:12/3@host/x', ['git ?']],
     ['git clone ../other', []],
     ['git status', []],
   ],
@@ -55,6 +62,8 @@ const CASES: Record<string, [string, string[]][]> = {
     ["cat > notes.md <<'EOF'\nssh prod\ncurl https://x.example\nEOF", []],
     ['git commit -m "fix: ssh prod && curl https://x.example"', []],
     ['ls # ssh prod', []],
+    ["cat > x.md <<'END-OF-FILE'\nssh prod\nEND-OF-FILE\nssh web2 ls", ['ssh web2']],
+    ['cat <<EOF-1\nssh prod\nEOF-1\npsql -h db1', ['db db1']],
     ["ssh web2 'python3 - <<\"E\"\nprint(1)\nE'", ['ssh web2']],
     ["git commit -m \"$(cat <<'EOF'\nit's done (ssh prod\nEOF\n)\" && ssh web2 ls", ['ssh web2']],
     ["ssh web2 bash <<EOF && curl https://api.example.com\nssh prod\nEOF\nssh web3 ls", ['ssh web2', 'web api.example.com', 'ssh web3']],
@@ -87,5 +96,6 @@ test('a hostile command stays cheap and bounded', () => {
   expect(destinationsOf('Bash', { command: `ssh ${'a'.repeat(500)}` })[0]!.name!.length).toBeLessThanOrEqual(60)
   const start = Date.now()
   destinationsOf('Bash', { command: '$('.repeat(200_000) })
+  for (const word of ['! ', 'env ', 'sudo ', 'A=1 ']) destinationsOf('Bash', { command: word.repeat(100_000 / word.length) })
   expect(Date.now() - start).toBeLessThan(500)
 })

@@ -6,6 +6,9 @@ const MAX_COMMAND = 100_000
 const MAX_DESTS = 8
 const MAX_NAME = 60
 const MAX_DEPTH = 3
+// Each assignment, keyword and wrapper before a program copies the words left: without limits a long run of them is quadratic.
+const MAX_PREFIX = 64
+const MAX_WORDS = 1000
 // Stands in a word for text only the shell knows: a variable or a command's output.
 const HOLE = '$v'
 
@@ -25,7 +28,8 @@ type Env = Record<string, string>
 
 // The tag of a heredoc that starts at `i`: `<<EOF`, `<<-'EOF'`; not the here-string `<<<`.
 function heredocTag(text: string, i: number): string | undefined {
-  return text[i - 1] === '<' ? undefined : /^<<-?[ \t]*\\?(["']?)([A-Za-z_]\w*)\1/.exec(text.slice(i, i + 80))?.[2]
+  const m = text[i - 1] === '<' ? null : /^<<-?[ \t]*(?:(["'])([^\n]+?)\1|\\?([A-Za-z_][^\s;&|<>()"'`$]*))/.exec(text.slice(i, i + 80))
+  return m?.[2] ?? m?.[3]
 }
 
 // From the newline at `i`, the end of the last heredoc body that waits there.
@@ -170,7 +174,12 @@ function found(kind: DestKind, name: string | undefined): Found {
   return HOST.test(text) ? { kind, name: clean(mask(text), MAX_NAME) } : { kind }
 }
 
-const authorityOf = (url: string) => url.replace(URL_START, '').split(/[/?#]/)[0]!
+// The login and host of a URL. Empty when an `@` follows later: then what looks like the host may be a password's start.
+function authorityOf(url: string): string {
+  const text = url.replace(URL_START, '')
+  const authority = text.split(/[/?#]/)[0]!
+  return authority.includes(':') && /[^/]@/.test(text.slice(authority.length)) ? '' : authority
+}
 
 function dbUrlHost(url: string): string | undefined {
   const authority = authorityOf(url)
@@ -201,7 +210,7 @@ function copy(words: string[], valued: string, long: string[] = []): Found[] {
 }
 
 function snmp(words: string[]): Found[] {
-  const { rest: [agent] } = argsOf(words, 'vculaAxXnOrtmM')
+  const { rest: [agent] } = argsOf(words, 'vculaAxXnOrtmMe', [], { attached: 'C' })
   return agent ? [found('net', noPort(agent.replace(/^(udp|tcp)6?:/, '')))] : []
 }
 
@@ -287,8 +296,8 @@ const PROGRAMS: Record<string, (words: string[], env: Env) => Found[]> = {
 
 function partDests(words: string[]): Found[] {
   const env: Env = {}
-  let left = words
-  for (;;) {
+  let left = words.slice(0, MAX_WORDS)
+  for (let i = 0; i < MAX_PREFIX; i += 1) {
     const [first = '', ...rest] = left
     const assigned = ASSIGNMENT.exec(first)
     if (assigned) env[assigned[1]!] = assigned[2]!
@@ -303,6 +312,7 @@ function partDests(words: string[]): Found[] {
     if (name === 'command' && /[vV]/.test([...inner.flags.keys()].join(''))) return []
     left = name === 'timeout' ? inner.rest.slice(1) : inner.rest
   }
+  return []
 }
 
 function shellDests(text: string, depth = 0): Found[] {
