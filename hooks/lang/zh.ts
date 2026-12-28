@@ -85,7 +85,7 @@ export const zh: Strings = {
       destWeb: '网站',
       destGit: 'git',
       destMcp: 'MCP',
-      helpDest: '此会话的命令所访问的系统，从命令文本中读取。“未知”表示命令没有说明连接到哪里。脚本内部建立的连接无法看到，因此列表可能不完整。',
+      helpDest: '此会话最近 500 次调用所访问的系统，从命令文本中读取。“未知”表示命令没有说明连接到哪里。脚本内部建立的连接无法看到，因此列表可能不完整。',
       flow: '代理流程',
       hideFinished: '隐藏已完成',
       flowNow: '现在',

@@ -7,12 +7,14 @@ export type DestMap = { agents: DestAgent[]; rows: DestRow[]; more: DestRow[] }
 
 export const DEST_ROWS = 6
 
-// The systems the session's calls reached, the latest first, and who reached them. A denied call never ran, so it reached nothing.
-export function destMapOf(s: Pick<WebSnapshot, 'trace' | 'active'>, keep = DEST_ROWS): DestMap {
+// The systems the session's calls reached, the latest first, and who reached them. A denied call, or one that waits for approval, reached nothing.
+// `held`: keys that keep this order, with any other after them.
+export function destMapOf(s: Pick<WebSnapshot, 'trace' | 'active'>, held: readonly string[] = []): DestMap {
   const running = new Set(s.active.map(a => a.id))
+  const asking = new Set(s.active.filter(a => a.isAsking).map(a => a.id))
   const agents = new Map<string, DestAgent>()
   const rows = new Map<string, DestRow>()
-  const calls = (s.trace ?? []).filter(c => c.dest?.length && !c.isDenied).sort((a, b) => a.at - b.at)
+  const calls = (s.trace ?? []).filter(c => c.dest?.length && !c.isDenied && !asking.has(c.id)).sort((a, b) => a.at - b.at)
   for (const c of calls) {
     const who = c.agentId ?? MAIN_KEY
     const isRunning = running.has(c.id)
@@ -33,7 +35,8 @@ export function destMapOf(s: Pick<WebSnapshot, 'trace' | 'active'>, keep = DEST_
       rows.set(key, row)
     }
   }
-  const latest = [...rows.values()].sort((a, b) => b.lastAt - a.lastAt)
+  const placeOf = (r: DestRow) => (held.includes(r.key) ? held.indexOf(r.key) : held.length)
+  const latest = [...rows.values()].sort((a, b) => placeOf(a) - placeOf(b) || b.lastAt - a.lastAt)
   const isMain = (a: DestAgent) => Number(a.key === MAIN_KEY)
-  return { agents: [...agents.values()].sort((a, b) => isMain(b) - isMain(a)), rows: latest.slice(0, keep), more: latest.slice(keep) }
+  return { agents: [...agents.values()].sort((a, b) => isMain(b) - isMain(a)), rows: latest.slice(0, DEST_ROWS), more: latest.slice(DEST_ROWS) }
 }

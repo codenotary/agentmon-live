@@ -85,7 +85,7 @@ export const es: Strings = {
       destWeb: 'web',
       destGit: 'git',
       destMcp: 'MCP',
-      helpDest: 'Los sistemas a los que llegan los comandos de esta sesión, leídos del texto de los comandos. Desconocido significa que el comando no dice adónde se conecta. Las conexiones hechas dentro de scripts no se ven, así que la lista puede estar incompleta.',
+      helpDest: 'Los sistemas a los que llegan las últimas 500 llamadas de esta sesión, leídos del texto de los comandos. Desconocido significa que el comando no dice adónde se conecta. Las conexiones hechas dentro de scripts no se ven, así que la lista puede estar incompleta.',
       flow: 'Flujo de agentes',
       hideFinished: 'Ocultar terminados',
       flowNow: 'ahora',

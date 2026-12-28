@@ -1249,3 +1249,20 @@ test('past six destinations the oldest fold', () => {
   const m = destMapOf({ trace: Array.from({ length: 8 }, (_, i) => call(`c${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) })), active: [] })
   assert.deepEqual([m.rows.length, m.more.map(r => r.name)], [6, ['h1', 'h0']])
 })
+
+test('a call that waits for approval has reached nothing yet', () => {
+  const trace = [call('a', MAIN, 1, { ms: 1, ...to('ssh', 'web2') }), call('b', MAIN, 2, to('ssh', 'prod'))]
+  assert.deepEqual(destMapOf({ trace, active: [{ id: 'b', isAsking: true }] }).rows.map(r => r.name), ['web2'])
+  assert.deepEqual(destMapOf({ trace, active: [{ id: 'b', isAsking: false }] }).rows.map(r => [r.name, r.isRunning]), [['prod', true], ['web2', false]])
+})
+
+test('held destinations keep their places while their numbers move on', () => {
+  const seen = Array.from({ length: 6 }, (_, i) => call(`c${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) }))
+  const first = destMapOf({ trace: seen, active: [] })
+  const held = first.rows.map(r => r.key)
+  const next = destMapOf({ trace: [...seen, call('n', MAIN, 10, { ms: 1, ...to('ssh', 'new') }), call('m', MAIN, 11, { ms: 1, ...to('ssh', 'h0') })], active: [] }, held)
+  assert.deepEqual(next.rows.map(r => [r.name, r.n]), [['h5', 1], ['h4', 1], ['h3', 1], ['h2', 1], ['h1', 1], ['h0', 2]])
+  assert.deepEqual(next.more.map(r => r.name), ['new'])
+  // A held one whose calls have left the trace goes.
+  assert.deepEqual(destMapOf({ trace: seen.slice(1), active: [] }, held).rows.map(r => r.name), ['h5', 'h4', 'h3', 'h2', 'h1'])
+})

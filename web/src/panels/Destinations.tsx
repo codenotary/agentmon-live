@@ -32,7 +32,12 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
   const [width, setWidth] = useState(0)
   const [isAll, setAll] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
-  const map = useMemo(() => destMapOf(s), [s.trace, s.active])
+  const [isOver, setOver] = useState(false)
+  // A row that moves is hard to click, and an open list must not lose its row: both hold the order, not the numbers.
+  const isHeld = isOver || picked !== null
+  const order = useRef<string[]>([])
+  const map = useMemo(() => destMapOf(s, isHeld ? order.current : []), [s.trace, s.active, isHeld])
+  order.current = [...map.rows, ...map.more].map(r => r.key)
   const names = useMemo(() => agentNames(s.agents), [s.agents])
   const isEmpty = map.rows.length === 0
   useEffect(() => {
@@ -41,11 +46,14 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
     seen.observe(box.current)
     return () => seen.disconnect()
   }, [isEmpty])
+  const rows = isAll ? [...map.rows, ...map.more] : map.rows
+  const open = rows.find(r => r.key === picked)
+  useEffect(() => {
+    if (!open) setPicked(null)
+  }, [open])
   if (isEmpty) return null
 
   const kindText: Record<DestKind, string> = { db: p.destDb, ssh: p.destSsh, net: p.destNet, k8s: p.destK8s, web: p.destWeb, git: p.destGit, mcp: p.destMcp }
-  const rows = isAll ? [...map.rows, ...map.more] : map.rows
-  const open = rows.find(r => r.key === picked)
   const isWide = width >= NARROW_PX
   const agents: DestAgent[] = map.agents.slice(0, DEST_ROWS)
   const moreAgents = map.agents.length - agents.length
@@ -57,7 +65,7 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
 
   return (
     <Panel id="destinations" title={p.dest} help={p.helpDest} icon={Network}>
-      <div data-testid="destinations">
+      <div data-testid="destinations" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
         <div ref={box} className="relative" style={{ height }}>
           {isWide ? (
             <>

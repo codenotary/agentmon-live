@@ -77,7 +77,7 @@ export const PAGE_EN = {
   "destWeb": "web",
   "destGit": "git",
   "destMcp": "MCP",
-  "helpDest": "The systems this session's commands reach, read from the command text. Unknown means the command does not say where it connects. Connections made inside scripts are not seen, so this list can be incomplete.",
+  "helpDest": "The systems this session's last 500 calls reach, read from the command text. Unknown means the command does not say where it connects. Connections made inside scripts are not seen, so this list can be incomplete.",
   "flow": "Agent flow",
   "hideFinished": "Hide finished",
   "flowNow": "now",

@@ -85,7 +85,7 @@ export const de: Strings = {
       destWeb: 'Web',
       destGit: 'Git',
       destMcp: 'MCP',
-      helpDest: 'Die Systeme, die die Befehle dieser Sitzung erreichen, aus dem Befehlstext gelesen. Unbekannt heißt: Der Befehl sagt nicht, wohin er sich verbindet. Verbindungen aus Skripten sind nicht zu sehen, die Liste kann also unvollständig sein.',
+      helpDest: 'Die Systeme, die die letzten 500 Aufrufe dieser Sitzung erreichen, aus dem Befehlstext gelesen. Unbekannt heißt: Der Befehl sagt nicht, wohin er sich verbindet. Verbindungen aus Skripten sind nicht zu sehen, die Liste kann also unvollständig sein.',
       flow: 'Agentenfluss',
       hideFinished: 'Fertige ausblenden',
       flowNow: 'jetzt',

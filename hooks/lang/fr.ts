@@ -85,7 +85,7 @@ export const fr: Strings = {
       destWeb: 'web',
       destGit: 'git',
       destMcp: 'MCP',
-      helpDest: 'Les systèmes que les commandes de cette session atteignent, lus dans le texte des commandes. Inconnu : la commande ne dit pas où elle se connecte. Les connexions faites dans des scripts ne sont pas vues, la liste peut donc être incomplète.',
+      helpDest: 'Les systèmes que les 500 derniers appels de cette session atteignent, lus dans le texte des commandes. Inconnu : la commande ne dit pas où elle se connecte. Les connexions faites dans des scripts ne sont pas vues, la liste peut donc être incomplète.',
       flow: 'Flux des agents',
       hideFinished: 'Masquer les terminés',
       flowNow: 'maintenant',
