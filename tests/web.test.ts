@@ -270,18 +270,21 @@ test('a refused call reached nothing, a failed one did', async ($, on) => {
     'ssh b': 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: x',
     'ssh c': "Claude requested permissions to use Bash, but you haven't granted it yet.",
     'ssh d': 'Exit code 255\nadmin@d: Permission denied (publickey).',
+    'ssh e': 'Exit code 1\nThe tool use was rejected',
   }
-  on('tool.call', (_, e) => ({ result: {}, isError: true, text: said[String((e as { command?: string }).command)] }))
+  on('tool.call', (_, e) => ({ result: {}, isError: true, text: said[String((e as { command?: string }).command)] ?? said['ssh a'] }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   await $.turn.start({ text: 'work', turnId: 'm1' } as never)
   for (const command of Object.keys(said)) await $.tool.call({ tool: 'Bash', command })
+  // A server words its own errors, so it cannot take itself off the map.
+  await $.tool.call({ tool: 'mcp__shop__query' } as never)
   await clock.advance(1000)
   await $.turn.complete({ answer: 'done', durationMs: 1000, isAborted: false, turnId: 'm1', reason: 'answer' } as never)
   await clock.advance(600)
   await clock.settle()
-  expect(lastSnapshot(sent).trace?.map(c => c.dest?.[0]?.name)).toEqual([undefined, undefined, undefined, 'd'])
+  expect(lastSnapshot(sent).trace?.map(c => c.dest?.[0]?.name)).toEqual([undefined, undefined, undefined, 'd', 'e', 'shop'])
 })
 
 test('a call says whether it ran tests and how they ended, and a turn that was sent back says so', async ($, on) => {

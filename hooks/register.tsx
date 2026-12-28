@@ -942,7 +942,7 @@ export const register: Register = on => {
         update($, lastCall, () => ({ tool: e.tool, what, ...label, who, model, at })),
         update($, flow, all => [...all, ...tallies(e.tool, cat).map(c => ({ cat: c, at }))].slice(-300)),
         tab && update($, calls, all => all.map(c => (c.id === callId ? { ...c, result: failed ? t.failed : 'ok', error } : c))),
-        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(error && wasRefused(error) ? { dest: undefined } : {}), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}), ...(gitDone.length > 0 ? { git: gitDone } : {}) } : c))),
+        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(error && wasRefused(e.tool, error) ? { dest: undefined } : {}), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}), ...(gitDone.length > 0 ? { git: gitDone } : {}) } : c))),
         found.length > 0 && update($, checks, all => all.map(c => (isMine(c) ? { ...c, result: isBackground ? ('running' as const) : resultOf(c.kind), ...(c.kind === 'test' && counts ? counts : {}) } : c))),
         !failed && e.agentId === undefined && trackTasks($, e, r.result),
         !failed && sized && recordSize($, sized),
