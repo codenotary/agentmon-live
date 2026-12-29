@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { AGENT_ROWS, elapsedOf, endOf, groupLines, linesOf, medianOf, pipsOf, shownItems, sortLines, totalsOf } from '../../web/src/agents.ts'
 import { alertOf, keepEvents, keptEvents, kindOf, nextEvents, splitEvents } from '../../web/src/events.ts'
 import { agentNames, attentionTone, compactTone, pathIn, blockedOf, callTime, chipsWith, kilo, countWord, editsSinceGreen, lastGreenAt, MAIN_KEY, nextRow, traceResult, whoKey, SECTION_KEYS, parseIds, pushPoint, resultOf, sessionNames, stateOf, tailOf, titleFor, toolGroup, whoOf } from '../../web/src/format.ts'
-import { destMapOf } from '../../web/src/dest.ts'
+import { destCallsOf, destMapOf, newEndsOf, remoteText } from '../../web/src/dest.ts'
 import { fileGroups } from '../../web/src/files.ts'
 import { chipCounts, foldAgents, logRows, matchesChip, sameRow, stripOf } from '../../web/src/logrows.ts'
 import { currentOf, quietIds, sessionOfSlot, silentIds, staysAway, withLive, withoutSessions, withSnapshot } from '../../web/src/sessions.ts'
@@ -1230,16 +1230,15 @@ test('calls group by the system they reached, the latest first', () => {
     call('d', MAIN, 4, { ms: 5 }),
   ]
   const m = destMapOf({ trace, active: [{ id: 'c' }] })
-  assert.deepEqual(m.rows.map(r => [r.kind, r.name, r.n, r.failed, r.isLastFailed, r.isRunning, r.agents]), [
-    ['db', undefined, 1, 0, false, true, ['main']],
-    ['ssh', 'web2', 2, 1, true, false, ['main', 'x1']],
+  assert.deepEqual(m.rows.map(r => [r.kind, r.name, r.n, r.failed, r.isLastFailed, r.isRunning]), [
+    ['db', undefined, 1, 0, false, true],
+    ['ssh', 'web2', 2, 1, true, false],
   ])
   assert.deepEqual(m.rows[1].calls.map(c => c.id), ['b', 'a'])
-  assert.deepEqual(m.agents, [{ key: 'main', n: 2, isRunning: true }, { key: 'x1', n: 1, isRunning: false }])
 })
 
 test('a denied call reached nothing, and an older session has no destinations', () => {
-  const none = { agents: [], rows: [], more: [] }
+  const none = { rows: [], more: [] }
   assert.deepEqual(destMapOf({ trace: [call('a', MAIN, 1, { isDenied: true, ...to('ssh', 'web2') })], active: [] }), none)
   assert.deepEqual(destMapOf({ trace: [call('a', MAIN, 1)], active: [] }), none)
   assert.deepEqual(destMapOf({ active: [] }), none)
@@ -1256,13 +1255,79 @@ test('a call that waits for approval has reached nothing yet', () => {
   assert.deepEqual(destMapOf({ trace, active: [{ id: 'b', isAsking: false }] }).rows.map(r => [r.name, r.isRunning]), [['prod', true], ['web2', false]])
 })
 
-test('held destinations keep their places while their numbers move on', () => {
+test('destinations keep their places, and a new one takes the place of the one used longest ago', () => {
   const seen = Array.from({ length: 6 }, (_, i) => call(`c${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) }))
-  const first = destMapOf({ trace: seen, active: [] })
-  const held = first.rows.map(r => r.key)
-  const next = destMapOf({ trace: [...seen, call('n', MAIN, 10, { ms: 1, ...to('ssh', 'new') }), call('m', MAIN, 11, { ms: 1, ...to('ssh', 'h0') })], active: [] }, held)
-  assert.deepEqual(next.rows.map(r => [r.name, r.n]), [['h5', 1], ['h4', 1], ['h3', 1], ['h2', 1], ['h1', 1], ['h0', 2]])
-  assert.deepEqual(next.more.map(r => r.name), ['new'])
-  // A held one whose calls have left the trace goes.
+  const keysOf = m => [...m.rows, ...m.more].map(r => r.key)
+  const held = keysOf(destMapOf({ trace: seen, active: [] }))
+  const again = [...seen, call('m', MAIN, 10, { ms: 1, ...to('ssh', 'h0') })]
+  assert.deepEqual(destMapOf({ trace: again, active: [] }, held).rows.map(r => [r.name, r.n]), [['h5', 1], ['h4', 1], ['h3', 1], ['h2', 1], ['h1', 1], ['h0', 2]])
+  const trace = [...again, call('n', MAIN, 11, { ms: 1, ...to('ssh', 'new') })]
+  const next = destMapOf({ trace, active: [] }, held)
+  assert.deepEqual([next.rows.map(r => r.name), next.more.map(r => r.name)], [['h5', 'h4', 'h3', 'h2', 'new', 'h0'], ['h1']])
+  assert.deepEqual(destMapOf({ trace, active: [] }, keysOf(next)).rows.map(r => r.name), ['h5', 'h4', 'h3', 'h2', 'new', 'h0'])
+  // Frozen, under the pointer, the new one waits.
+  assert.deepEqual(destMapOf({ trace, active: [] }, held, true).more.map(r => r.name), ['new'])
+  // One whose calls have left the trace goes.
   assert.deepEqual(destMapOf({ trace: seen.slice(1), active: [] }, held).rows.map(r => r.name), ['h5', 'h4', 'h3', 'h2', 'h1'])
+})
+
+test('a destination in use keeps its place however many newer ones come', () => {
+  const long = call('long', MAIN, 0, to('ssh', 'old'))
+  const active = [{ id: 'long' }]
+  let trace = [long]
+  let held = []
+  for (let i = 1; i <= 8; i += 1) {
+    trace = [...trace, call(`n${i}`, MAIN, i, { ms: 1, ...to('ssh', `h${i}`) })]
+    const m = destMapOf({ trace, active }, held)
+    held = [...m.rows, ...m.more].map(r => r.key)
+    assert.equal(m.rows[0].name, 'old')
+  }
+  // A page opened now shows it too, and so does one that had it folded away.
+  assert.ok(destMapOf({ trace, active }).rows.some(r => r.name === 'old'))
+  const ended = destMapOf({ trace, active: [] })
+  assert.ok(ended.more.some(r => r.name === 'old'))
+  assert.ok(destMapOf({ trace, active }, [...ended.rows, ...ended.more].map(r => r.key)).rows.some(r => r.name === 'old'))
+})
+
+test('only a call that ends while the page looks plays, once, and flies when nobody saw it run', () => {
+  const seen = { ran: new Set() }
+  const newer = Array.from({ length: 6 }, (_, i) => call(`n${i}`, MAIN, i + 1, { ms: 1, ...to('ssh', 'web2') }))
+  const long = call('long', MAIN, 0, to('ssh', 'prod'))
+  const running = { trace: [long, ...newer], active: [{ id: 'long' }] }
+  assert.deepEqual([...newEndsOf(running, seen, 1000)], [])
+  // It ends behind six newer ones: it plays, and none of them does.
+  const quick = call('quick', MAIN, 9, { ms: 1, ...to('ssh', 'web2') })
+  const after = { trace: [{ ...long, ms: 9, isFailed: true }, ...newer, quick], active: [] }
+  assert.deepEqual([...newEndsOf(after, seen, 2000)], [['long', false], ['quick', true]])
+  assert.deepEqual([...newEndsOf(after, seen, 60_000)], [])
+})
+
+test('a call that never said how it ended does not play', () => {
+  const seen = { ran: new Set() }
+  const lost = call('lost', MAIN, 1, to('ssh', 'web2'))
+  newEndsOf({ trace: [lost], active: [{ id: 'lost' }] }, seen, 1000)
+  assert.deepEqual([...newEndsOf({ trace: [lost], active: [] }, seen, 2000)], [])
+})
+
+test('the newest commands roll past, and one that still runs stays', () => {
+  const trace = Array.from({ length: 9 }, (_, i) => call(`c${i}`, MAIN, i, { ...(i === 1 ? {} : { ms: 1 }), ...to('ssh', `h${i % 2}`) }))
+  const s = { trace: [...trace, call('x', MAIN, 20, { ms: 1 })], active: [{ id: 'c1' }] }
+  assert.deepEqual(destCallsOf(s).map(c => c.call.id), ['c8', 'c7', 'c6', 'c5', 'c4', 'c1'])
+  assert.deepEqual(destCallsOf(s).at(-1).isRunning, true)
+  assert.deepEqual(destCallsOf(s)[0].keys, [destMapOf(s).rows.find(r => r.name === 'h0').key])
+  // Held, under the pointer, no new one pushes in.
+  assert.deepEqual(destCallsOf(s, ['c7', 'c6', 'gone']).map(c => c.call.id), ['c7', 'c6'])
+})
+
+test('a remote command shows without its ssh part, as the destination says that', () => {
+  const ssh = what => remoteText(call('a', MAIN, 1, { what, ...to('ssh', 'admin@web2') }))
+  assert.equal(ssh("ssh -o BatchMode=yes admin@web2 'df -h; df -i /'"), 'df -h; df -i /')
+  assert.equal(ssh('ssh admin@web2 uptime'), 'uptime')
+  assert.equal(ssh(`ssh admin@web2 'psql -c "select 1"' 2>&1`), 'psql -c "select 1"')
+  // The trace cuts a long command, and its closing quote with it.
+  assert.equal(ssh("ssh admin@web2 'set -e; cat /var/lo"), 'set -e; cat /var/lo')
+  assert.equal(ssh('ssh admin@web2'), 'ssh admin@web2')
+  assert.equal(ssh('scp a.txt admin@web2:/tmp'), 'scp a.txt admin@web2:/tmp')
+  assert.equal(ssh("cd x && ssh admin@web2 'df -h' | tail -1"), "cd x && ssh admin@web2 'df -h' | tail -1")
+  assert.equal(remoteText(call('a', MAIN, 1, { what: 'psql -h db1 -c x', ...to('db', 'db1') })), 'psql -h db1 -c x')
 })

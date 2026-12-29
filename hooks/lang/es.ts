@@ -208,7 +208,7 @@ export const es: Strings = {
       allOpen: 'Abrir sesión',
       allAgents: 'subagentes {n}',
       allMapFoot: '{n} sesiones · {a} subagentes',
-      allMapHint: 'Clic para ver una sesión, doble clic para abrirla',
+      allMapHint: 'Clic en una sesión para abrirla',
       allSoundOn: 'Sonido activado',
       allSoundOff: 'Sonido apagado',
       allSoundHint: 'Escucha las sesiones: una nota por llamada, con su altura según el tipo de herramienta, un golpe cuando una falla, una campanilla cuando una te espera, un tono descendente para algo urgente y un acorde cuando una termina; el zumbido de fondo crece con las llamadas por minuto.',

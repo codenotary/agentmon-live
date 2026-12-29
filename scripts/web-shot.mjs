@@ -140,9 +140,21 @@ else {
   const host = dest.locator('button[aria-expanded]', { hasText: 'admin@web2' })
   await host.click()
   if (await host.getAttribute('aria-expanded') !== 'true') problems.push('destinations: a click did not open the destination')
-  await dest.getByRole('button', { name: 'ssh admin@web2 uptime' }).click()
+  if (!(await dest.locator('[data-testid=dest-call]').allInnerTexts()).some(t => t.includes('uptime'))) problems.push('destinations: the commands do not show')
+  await dest.locator('.flow-call', { hasText: 'ssh admin@web2 uptime' }).click()
   if (!await page.locator('[data-testid=drawer]').isVisible()) problems.push('destinations: a listed call did not open its details')
   await page.keyboard.press('Escape')
+  const fold = page.locator('[data-testid=dest-fold]')
+  if (await fold.count() !== 1) problems.push('destinations: no arrow to fold it')
+  else {
+    await fold.click()
+    if (await dest.count()) problems.push('destinations: the arrow did not fold it')
+    await page.reload()
+    await fold.waitFor()
+    if (await dest.count()) problems.push('destinations: a reload opened it again')
+    await fold.click()
+    if (!(await dest.innerText()).includes('admin@web2')) problems.push('destinations: the arrow did not open it again')
+  }
 }
 
 // Dragging on the flow's strip picks a time and leaves Follow; Follow comes back; a lane name filters Tool calls.
@@ -365,7 +377,7 @@ await page.waitForTimeout(300)
 await page.screenshot({ path: join(out, 'web-all.png'), fullPage: true })
 await page.reload()
 await page.waitForSelector('[data-testid=fleet]', { timeout: 3000 }).catch(() => problems.push('all sessions: a reload lost the page'))
-await page.locator('[data-testid=fleet-node]:has-text("other-project")').dispatchEvent('dblclick')
+await page.locator('[data-testid=fleet-node]:has-text("other-project")').click()
 await page.waitForSelector('#section-overview', { timeout: 2000 }).catch(() => problems.push('all sessions: a tile did not open its session'))
 if (!(await page.locator('#picker').textContent()).includes('other-project')) problems.push('all sessions: a tile opened another session')
 // Here the switch names the page, so choosing the session shown last is a change and opens it.
@@ -385,7 +397,7 @@ await page.waitForSelector('[data-testid=fleet-node]:has-text("third-project")',
 // The server takes a write, a DELETE too, only as JSON.
 await fetch(`${url.slice(0, -1)}/state/third`, { method: 'DELETE', headers: { 'content-type': 'application/json' } })
 await page.waitForFunction(() => document.querySelectorAll('[data-testid=fleet-node]').length === 2, null, { timeout: 3000 }).catch(() => problems.push('all sessions: an ended session stayed'))
-await page.locator('[data-testid=fleet-node]:has-text("other-project")').dispatchEvent('dblclick')
+await page.locator('[data-testid=fleet-node]:has-text("other-project")').click()
 await page.waitForSelector('#section-overview')
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
 phone.on('pageerror', e => problems.push(`all sessions, phone: ${e.message}`))

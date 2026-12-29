@@ -36,11 +36,10 @@ type Props = {
   lookText: Record<Look, string>
   picked?: string
   isStill: boolean
-  onPick: (id: string) => void
   onOpen: (id: string) => void
 }
 
-export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, lookText, picked, isStill, onPick, onOpen }: Props) {
+export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, lookText, picked, isStill, onOpen }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const rows = useMemo(() => fleet.rows.filter(r => !r.isOld), [fleet.rows])
   // Each session keeps its place: its bearing from its id, nearer the middle the more it needs you.
@@ -155,15 +154,11 @@ export const FleetFlow = memo(function FleetFlow({ fleet, routes, p, kindText, l
               role="button"
               tabIndex={0}
               aria-label={`${name}: ${status}`}
-              aria-pressed={picked === r.id}
-              onClick={() => onPick(r.id)}
-              onDoubleClick={() => onOpen(r.id)}
+              onClick={() => onOpen(r.id)}
               onKeyDown={e => {
-                if (e.key === 'Enter') onOpen(r.id)
-                else if (e.key === ' ') {
-                  e.preventDefault()
-                  onPick(r.id)
-                }
+                if (e.key !== 'Enter' && e.key !== ' ') return
+                e.preventDefault()
+                onOpen(r.id)
               }}
             >
               <circle r="23" className="fmap-halo" />

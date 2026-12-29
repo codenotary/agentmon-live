@@ -208,7 +208,7 @@ export const de: Strings = {
       allOpen: 'Sitzung öffnen',
       allAgents: 'Subagenten {n}',
       allMapFoot: '{n} Sitzungen · {a} Subagenten',
-      allMapHint: 'Klick zeigt eine Sitzung, Doppelklick öffnet sie',
+      allMapHint: 'Klick auf eine Sitzung öffnet sie',
       allSoundOn: 'Ton an',
       allSoundOff: 'Ton aus',
       allSoundHint: 'Hör den Sitzungen zu: ein Ton je Aufruf, in der Höhe nach Art des Werkzeugs, ein Klopfen, wenn einer fehlschlägt, ein Gong, wenn eine auf dich wartet, ein fallender Ton bei etwas Dringendem, ein Akkord, wenn eine fertig ist; das Brummen darunter wächst mit den Aufrufen pro Minute.',
