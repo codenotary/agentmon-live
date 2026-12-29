@@ -208,7 +208,7 @@ export const zh: Strings = {
       allOpen: '打开会话',
       allAgents: '{n} 个子代理',
       allMapFoot: '{n} 个会话 · {a} 个子代理',
-      allMapHint: '单击查看会话，双击打开',
+      allMapHint: '单击会话即可打开',
       allSoundOn: '声音开',
       allSoundOff: '声音关',
       allSoundHint: '听会话的动静：每次调用一个音符，音高随工具类型而定；调用失败时一声闷响，会话等你时响铃，有紧急事项时下降音，会话完成时一个和弦；底下的嗡声随每分钟调用数增强。',

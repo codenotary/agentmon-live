@@ -1,43 +1,47 @@
-import { Boxes, Database, GitBranch, Globe, Network, Plug, Router, SquareTerminal, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Boxes, ChevronRight, Database, GitBranch, Globe, Network, Plug, Router, SquareTerminal, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 
 import type { DestKind, WebSnapshot } from '../../../types/index'
-import { DEST_ROWS, destMapOf, type DestAgent, type DestRow } from '../dest.ts'
-import { agentNames, MAIN_KEY, time } from '../format.ts'
+import { destCallsOf, destMapOf, destText, newEndsOf, remoteText, type DestRow, type DestSeen } from '../dest.ts'
+import { agentNames, time } from '../format.ts'
 import { fill } from '../kpi.ts'
 import type { Labels } from '../labels.ts'
 import { serverOf } from '../replay.ts'
+import { setCollapsed, useStore } from '../store.ts'
 import { Panel } from '../ui/Panel.tsx'
 import { openTrace } from './Waterfall.tsx'
 
-const ROW_H = 40
+const ROW_H = 46
 const NARROW_PX = 640
-// Where the three columns end and begin, as shares of the width.
-const AGENTS_TO = 0.26
-const SESSION = [0.39, 0.55] as const
-const DESTS_FROM = 0.66
+// Where the commands end and the destinations begin, as shares of the width.
+const CALLS_TO = 0.5
+const DESTS_FROM = 0.68
+// A point's flight, as long as `dest-fly` in theme.css; then its destination lights up.
+const FLY_MS = 900
 
 const ICONS: Record<DestKind, LucideIcon> = { db: Database, ssh: SquareTerminal, net: Router, k8s: Boxes, web: Globe, git: GitBranch, mcp: Plug }
 
 const nameOf = (r: DestRow, p: Labels['page']) => (r.kind === 'mcp' && r.calls[0] ? serverOf(r.calls[0].tool)?.name : undefined) ?? r.name ?? p.destUnknown
 
-function Curve({ from, to, x, isLive, isBad }: { from: number; to: number; x: readonly [number, number]; isLive: boolean; isBad?: boolean }) {
-  const mid = (x[0] + x[1]) / 2
-  return <path className={isLive ? 'dest-live' : undefined} d={`M${x[0]} ${from}C${mid} ${from} ${mid} ${to} ${x[1]} ${to}`} fill="none" strokeWidth={1.5} stroke={isLive ? 'var(--signal)' : isBad ? 'var(--bad)' : 'var(--line)'} />
-}
-
 export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
   const p = l.page
+  const isOpen = useStore(st => !st.collapsed.has('destinations'))
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [isAll, setAll] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const [isOver, setOver] = useState(false)
-  // A row that moves is hard to click, and an open list must not lose its row: both hold the order, not the numbers.
+  const [isOverCalls, setOverCalls] = useState(false)
+  // A row that moves is hard to click, and an open list must not lose its row: the pointer or a list holds them.
   const isHeld = isOver || picked !== null
   const order = useRef<string[]>([])
-  const map = useMemo(() => destMapOf(s, isHeld ? order.current : []), [s.trace, s.active, isHeld])
+  const map = useMemo(() => destMapOf(s, order.current, isHeld), [s.trace, s.active, isHeld])
   order.current = [...map.rows, ...map.more].map(r => r.key)
+  const shownIds = useRef<string[]>([])
+  const calls = useMemo(() => destCallsOf(s, isOverCalls ? shownIds.current : undefined), [s.trace, s.active, isOverCalls])
+  shownIds.current = calls.map(c => c.call.id)
+  const seen = useRef<DestSeen>({ ran: new Set() })
+  const ends = newEndsOf(s, seen.current, Date.now())
   const names = useMemo(() => agentNames(s.agents), [s.agents])
   const isEmpty = map.rows.length === 0
   useEffect(() => {
@@ -45,7 +49,7 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
     const seen = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0))
     seen.observe(box.current)
     return () => seen.disconnect()
-  }, [isEmpty])
+  }, [isEmpty, isOpen])
   const rows = isAll ? [...map.rows, ...map.more] : map.rows
   const open = rows.find(r => r.key === picked)
   useEffect(() => {
@@ -55,43 +59,64 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
 
   const kindText: Record<DestKind, string> = { db: p.destDb, ssh: p.destSsh, net: p.destNet, k8s: p.destK8s, web: p.destWeb, git: p.destGit, mcp: p.destMcp }
   const isWide = width >= NARROW_PX
-  const agents: DestAgent[] = map.agents.slice(0, DEST_ROWS)
-  const moreAgents = map.agents.length - agents.length
-  const height = Math.max(rows.length, isWide ? agents.length + Number(moreAgents > 0) : 0) * ROW_H
-  const yOf = (i: number, n: number) => height / 2 + (i - (n - 1) / 2) * ROW_H
-  const agentText = (a: DestAgent) => (a.key === MAIN_KEY ? l.main : names.get(a.key)?.short ?? a.key)
-  const at = (i: number, n: number) => ({ top: yOf(i, n) - ROW_H / 2 + 4, height: ROW_H - 8 })
-  const agentSlots = agents.length + Number(moreAgents > 0)
+  const rowH = isWide ? ROW_H : ROW_H + 8
+  const height = Math.max(rows.length, isWide ? calls.length : 0) * rowH
+  const at = (i: number) => ({ transform: `translateY(${i * rowH + 4}px)`, height: rowH - 8 })
+  const placeOf = new Map(rows.map((r, i) => [r.key, i]))
+  const lines = calls.flatMap((c, i) => c.keys.flatMap(key => {
+    const to = placeOf.get(key)
+    if (to === undefined) return []
+    const [x1, x2, y1, y2] = [width * CALLS_TO, width * DESTS_FROM, (i + 0.5) * rowH, (to + 0.5) * rowH]
+    const mid = (x1 + x2) / 2
+    return [{ ...c, id: `${c.call.id} ${key}`, age: i, path: `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}` }]
+  }))
+
+  const toggle = () => {
+    setPicked(null)
+    setCollapsed('destinations', isOpen)
+  }
+  const fold = <button type="button" className="icon-btn !h-[26px] !min-w-[26px] !p-0" aria-label={p.dest} title={p.dest} aria-expanded={isOpen} data-testid="dest-fold" onClick={toggle}><ChevronRight size={14} className={`chevron ${isOpen ? 'open' : ''}`} aria-hidden /></button>
 
   return (
-    <Panel id="destinations" title={p.dest} help={p.helpDest} icon={Network}>
-      <div data-testid="destinations" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
+    <Panel id="destinations" title={p.dest} help={p.helpDest} icon={Network} aside={fold} className={isOpen ? '' : '[&>header]:mb-0'}>
+      {isOpen ? <div data-testid="destinations" onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
         <div ref={box} className="relative" style={{ height }}>
           {isWide ? (
             <>
               <svg aria-hidden width={width} height={height} className="absolute inset-0">
-                {agents.map((a, i) => <Curve key={a.key} from={yOf(i, agentSlots)} to={height / 2} x={[width * AGENTS_TO, width * SESSION[0]]} isLive={a.isRunning} />)}
-                {rows.map((r, i) => <Curve key={r.key} from={height / 2} to={yOf(i, rows.length)} x={[width * SESSION[1], width * DESTS_FROM]} isLive={r.isRunning} isBad={r.isLastFailed} />)}
+                {lines.map(x => <path key={x.id} className="dest-line" data-live={x.isRunning || undefined} data-bad={x.call.isFailed || undefined} d={x.path} style={{ d: `path("${x.path}")`, strokeOpacity: x.isRunning ? 1 : Math.max(0.3, 0.8 - x.age * 0.1) } as CSSProperties} />)}
               </svg>
-              {agents.map((a, i) => (
-                <div key={a.key} className="dest-node" data-live={a.isRunning || undefined} style={{ ...at(i, agentSlots), left: 0, width: `${AGENTS_TO * 100}%` }}>
-                  <span className="min-w-0 flex-1 truncate" title={names.get(a.key)?.full}>{agentText(a)}</span>
-                  <span className="tabular-nums text-ink-3">{a.n}</span>
-                </div>
-              ))}
-              {moreAgents > 0 ? <div className="dest-node" style={{ ...at(agents.length, agentSlots), left: 0, width: `${AGENTS_TO * 100}%` }}>{fill(p.destMore, { n: moreAgents })}</div> : null}
-              <div className="dest-node justify-center" style={{ ...at(0, 1), left: `${SESSION[0] * 100}%`, width: `${(SESSION[1] - SESSION[0]) * 100}%` }}>
-                <span className="truncate" title={s.session.cwd}>{s.session.cwd.split('/').at(-1)}</span>
+              {lines.map(x => (x.isRunning || ends.get(x.call.id) ? <i key={x.id} aria-hidden className="dest-dot" data-live={x.isRunning || undefined} data-bad={x.call.isFailed || undefined} style={{ offsetPath: `path("${x.path}")` }} /> : null))}
+              <div onPointerEnter={() => setOverCalls(true)} onPointerLeave={() => setOverCalls(false)}>
+                {calls.map(({ call, isRunning }, i) => {
+                  const text = destText(call)
+                  const agent = call.agentId === undefined ? undefined : names.get(call.agentId)
+                  return (
+                    <button key={call.id} type="button" className="dest-node dest-call" data-testid="dest-call" data-live={isRunning || undefined} data-bad={call.isFailed || undefined} data-first={i === 0 || undefined} title={call.what} style={{ ...at(i), left: 0, width: `${CALLS_TO * 100}%` }} onClick={() => openTrace(call)}>
+                      <span className="flex min-w-0 flex-1 flex-col leading-4">
+                        <span className={`truncate ${text.command === undefined ? 'font-mono' : ''}`}>{text.title}</span>
+                        {text.command === undefined ? null : <span className="truncate font-mono text-[11px] text-ink-3">{text.command}</span>}
+                      </span>
+                      {agent ? <span className="max-w-[30%] shrink-0 truncate text-[11px] text-ink-3" title={agent.full}>{agent.short}</span> : null}
+                      <span className="shrink-0 text-[11px] tabular-nums text-ink-3">{time(call.at)}</span>
+                    </button>
+                  )
+                })}
               </div>
             </>
           ) : null}
           {rows.map((r, i) => {
             const Icon = ICONS[r.kind]
             const name = nameOf(r, p)
+            const landed = r.calls.find(c => ends.has(c.id))
             return (
-              <button key={r.key} type="button" className="dest-node dest-pick" data-live={r.isRunning || undefined} aria-expanded={r.key === picked} style={{ ...at(i, rows.length), left: isWide ? `${DESTS_FROM * 100}%` : 0, right: 0 }} onClick={() => setPicked(r.key === picked ? null : r.key)}>
-                <span className="inline-flex shrink-0" title={kindText[r.kind]}><Icon size={14} aria-hidden /><span className="sr-only">{kindText[r.kind]}</span></span>
-                <span className={`min-w-0 flex-1 truncate ${r.name === undefined ? 'text-ink-3 italic' : ''}`} title={name}>{name}</span>
+              <button key={r.key} type="button" className="dest-node dest-pick" data-live={r.isRunning || undefined} data-bad={r.isLastFailed || undefined} aria-expanded={r.key === picked} style={{ ...at(i), left: isWide ? `${DESTS_FROM * 100}%` : 0, right: 0 }} onClick={() => setPicked(r.key === picked ? null : r.key)}>
+                {landed ? <i key={landed.id} aria-hidden className="dest-land" data-bad={landed.isFailed || undefined} style={{ animationDelay: `${isWide && ends.get(landed.id) && lines.some(x => x.call.id === landed.id) ? FLY_MS : 0}ms` }} /> : null}
+                <span className="inline-flex shrink-0" title={kindText[r.kind]}><Icon size={16} aria-hidden /><span className="sr-only">{kindText[r.kind]}</span></span>
+                <span className="flex min-w-0 flex-1 flex-col leading-4">
+                  <span className={`truncate text-[13px] font-medium ${r.name === undefined ? 'text-ink-3 italic' : 'text-ink'}`} title={name}>{name}</span>
+                  {!isWide && r.calls[0] ? <span className="truncate font-mono text-[11px] text-ink-3">{remoteText(r.calls[0])}</span> : null}
+                </span>
                 {r.isRunning ? <span className="shrink-0 text-signal">{p.running}</span> : null}
                 {r.failed ? <span className="shrink-0 text-bad">{r.failed} {l.result.failed}</span> : null}
                 <span className="shrink-0 tabular-nums text-ink-3">{r.n}</span>
@@ -109,7 +134,7 @@ export function Destinations({ s, l }: { s: WebSnapshot; l: Labels }) {
             ))}
           </div>
         ) : null}
-      </div>
+      </div> : null}
     </Panel>
   )
 }
