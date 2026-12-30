@@ -7,7 +7,7 @@
 *.tgz
 
 # Dependencies and tooling
-node_modules/
+node_modules
 *.tsbuildinfo
 
 # Logs
