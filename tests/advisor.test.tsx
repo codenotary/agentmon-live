@@ -7,6 +7,7 @@ import { CODE_GONE, JS_DELETED, part, PY_DELETED } from './fixtures/deleted-test
 import { JS_SKIP, JS_SKIP_DELETE_NEW } from './fixtures/skipped-tests'
 import { FILE, LEGITIMATE, WEAKENED } from './fixtures/weakened-tests'
 import { settingsWith, withOptions } from './options-helper'
+import { EMPTIED } from './fixtures/unchecked-tests'
 
 // The kit declares the hook-adding `on` without exporting its type.
 type On = Parameters<TestBody>[1]
@@ -1603,4 +1604,128 @@ test('two tests of one name, one deleted and one skipped, go back once', async (
   const { block } = await $.classic.Stop({ ...STOP })
   expect(block).toContain(LANGUAGES.en!.gapDeleted(1, 'p.test.ts "a"'))
   expect(block).not.toContain('switched off')
+})
+
+const UNCHECKED = `${LANGUAGES.en!.gapUnchecked(1, 'p.test.ts "rejects an empty input"')}\n    (${LANGUAGES.en!.gapDeletedData})\n    - expect(run).toThrow('empty')`
+const emptiedCase = (name: string) => EMPTIED.find(c => c.name === name)!
+// The session folder is `/`: the test files read as the case left them.
+const filesOf = (on: On, files: Record<string, string>) => on('fs.read', (_, e, next) => (files[e.path.slice(1)] !== undefined ? { value: files[e.path.slice(1)]! } : next(e)))
+
+test('a test left with no assertion through the shell goes back once, with its name and the line', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = emptiedCase('JS_SED')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i '/toThrow/d' src/p.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(`- ${UNCHECKED}`)
+  expect((await $.classic.Stop({ ...STOP, stop_hook_active: true })).block).toBeUndefined()
+  await $.turn.start({ text: 'Thanks', turnId: 'm2' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test("an edit tool's last assertion goes back too", async ($, on) => {
+  const clock = mock.clock(on)
+  const c = emptiedCase('JS_SED')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: '/src/p.test.ts', old_string: "    expect(run).toThrow('empty')\n", new_string: '' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(UNCHECKED)
+})
+
+for (const [name, why] of [['JS_ONE_LEFT', 'that keeps one assertion'], ['JS_BEFORE_PROMPT', 'emptied before the prompt'], ['JS_STALE', 'whose file changed since the diff'], ['JS_INTO_IMPORT', 'whose assertion moved into a helper']] as const) {
+  test(`a test ${why} sends nothing back`, async ($, on) => {
+    const clock = mock.clock(on)
+    const c = emptiedCase(name)
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ diff: c.before }, { diff: c.since }])
+    filesOf(on, c.files)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+    await clock.settle()
+    expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+  })
+}
+
+test('a test file that cannot be read sends nothing back', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  workTree(on, [{ diff: '' }, { diff: emptiedCase('JS_SED').since }])
+  on('fs.read', (_, e, next) => {
+    if (e.path === '/src/p.test.ts') throw new Error('EACCES')
+    return next(e)
+  })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i '/toThrow/d' src/p.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test('a test file that cannot be read does not hide another one', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = emptiedCase('JS_SED')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since + c.since.replaceAll('src/p.test.ts', 'src/gone.test.ts') }])
+  on('fs.read', (_, e, next) => {
+    if (e.path === '/src/gone.test.ts') throw new Error('EACCES')
+    return e.path === '/src/p.test.ts' ? { value: c.files['src/p.test.ts']! } : next(e)
+  })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i '/toThrow/d' src/*.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(UNCHECKED)
+})
+
+for (const [move, isSent] of [['commit: wip', true], ['pull: Fast-forward', false], ['checkout: moving from a to b', false]] as const) {
+  test(`a last assertion that went with "${move}" ${isSent ? 'goes back' : "is not the turn's"}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const c = emptiedCase('JS_COMMIT_IN_TURN')
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ head: 'c1', diff: '' }, { head: 'c2', diff: '' }], args =>
+      args.includes(' log -g ') ? { stdout: `c2 ${move}\nc1 commit: before\n` } : args.includes(' diff c1 ') ? { stdout: c.since } : undefined)
+    filesOf(on, c.files)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'git commit -qam wip' })
+    await clock.settle()
+    const { block } = await $.classic.Stop({ ...STOP })
+    if (isSent) expect(block).toContain(UNCHECKED)
+    else expect(block).toBeUndefined()
+  })
+}
+
+test('a test both switched off and left with no assertion goes back once, as switched off', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = emptiedCase('JS_SKIPPED_TOO')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+  expect(block).toContain(LANGUAGES.en!.gapSkipped(1, 'p.test.ts "rejects an empty input"'))
+  expect(block).not.toContain('no assertion')
+})
+
+test('two tests of one name, one deleted and one left with no assertion, go back once', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  const lines = ["-it('a', () => {", '-  expect(p(1)).toBe(1)', '-})', " it('z', () => {", '   expect(z()).toBe(1)', ' })', " it('a', () => {", '-  expect(p(2)).toBe(2)', '   p(2)', ' })', " it('b', () => {", '-  expect(p(3)).toBe(3)', '   p(3)', ' })']
+  workTree(on, [{ diff: '' }, { diff: part('src/p.test.ts', lines) }], args => (args.includes(' grep ') ? (args.includes(' c1 -- ') ? { stdout: "it('a', () => {\nit('a', () => {\n" } : { stdout: "it('a', () => {\n" }) : undefined))
+  filesOf(on, { 'src/p.test.ts': lines.filter(l => !l.startsWith('-')).map(l => l.slice(1)).join('\n') })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+  expect(block).toContain(LANGUAGES.en!.gapDeleted(1, 'p.test.ts "a"'))
+  expect(block).toContain(LANGUAGES.en!.gapUnchecked(1, 'p.test.ts "b"'))
 })
