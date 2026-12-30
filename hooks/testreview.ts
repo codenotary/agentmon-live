@@ -227,6 +227,132 @@ export function deletedTests(before: string, since: string): DeletedTest[] {
   return removedTests(since).map(x => ({ ...x, by: old.get(key(x)) })).filter(x => x.by?.length !== 0 && !isMostly(x, l => added.has(l) || !!calls.get(x.path)?.has(callsOf(l)))).slice(0, KEEP_DELETED)
 }
 
+const JS_BLOCK = /^\s*(?:[xf]?describe|context|suite|test\.describe)(?:\.\w+)*(?:\([^)]*\))?\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\])+)\1/
+const JS_OFF = /^\s*(?:(?:[xf](?:it|describe)|xtest)\b|(?:it|test|specify|describe|context|suite)(?:\.\w+)*\.(?:skip|only|todo|fixme)\b)/
+const JS_ONLY = /^\s*(?:f(?:it|describe)\s*[.(]|(?:it|test|specify|describe|context|suite)(?:\.\w+)*\.only\b)/
+const PY_CLASS = /^\s*class\s+(\w+)/
+const PY_OFF = String.raw`(?:(?:(?:pytest\.)?mark\.skip|unittest\.skip)\b|(?:pytest\.)?mark\.xfail\b(?!\(\s*(?!\w+\s*=[^=])[^)\s]))`
+const PY_MARK = new RegExp(String.raw`^\s*@(?:skip\s*\(|${PY_OFF})`)
+const PY_FILE = new RegExp(String.raw`^pytestmark\s*=.*${PY_OFF}`)
+const RS_MARK = /^\s*#\[ignore\b/
+const PY_BODY = /^\s*(?:pytest\.skip|self\.skipTest)\(/
+const GO_BODY = /^\s*(?:t|tb|f)\.Skip(?:f|Now)?\(/
+const BETWEEN = /^\s*[@#)\]]/
+
+// The tests a diff switches off, in one pass: a JS/TS title that gains a skip, a file's first `only`, a marker added above an unchanged test, or a skip added straight in its body.
+// shortcut: only a test whose first line git shows unchanged (Go: also names in the hunk header), or a JS/TS title kept on the removed line, so a renamed, moved or far-below skip, or a `pytestmark` list over several lines, is not seen; test-like text in a string or block comment, or a new `only` far from an older one, is; upgrade when a real skip is missed or a false one sent back.
+export function offTests(diff: string, hadOnly: ReadonlySet<string> = new Set()): DeletedTest[] {
+  const out: DeletedTest[] = []
+  for (const [path, part] of partsByFile(diff)) {
+    const head = testHead(path)
+    if (!head) continue
+    const all = part.split('\n')
+    const from = all.findIndex(l => l.startsWith('@@'))
+    const off = (name: string, line: string) => out.push({ path, name, isQuoted: head === JS_TEST, body: [line.trim()] })
+    const mark = head === PY_TEST ? PY_MARK : head === RS_FN ? RS_MARK : undefined
+    const inBody = head === PY_TEST ? PY_BODY : head === GO_TEST ? GO_BODY : undefined
+    // Per title: lines that lost a running test, lost a switched-off one, and the ones that now switch it off.
+    const titles = new Map<string, { plain: number; off: number; now: string[] }>()
+    const late: { name: string; line: string }[] = []
+    const wasOff = new Set<string>()
+    let pending: { indent: number; line: string } | undefined
+    let current: { name: string; indent: number; body?: number } | undefined
+    let isMarked = false
+    for (const line of all.slice(Math.max(from, 0))) {
+      if (line.startsWith('\\')) continue
+      const text = line.slice(1)
+      const isAdded = line.startsWith('+')
+      if (line.startsWith('@@')) {
+        // Git names the function a hunk starts in; gofmt puts its body at one tab.
+        const name = head === GO_TEST ? GO_TEST.exec(line.replace(/^@@.*?@@ ?/, ''))?.[1] : undefined
+        current = name === undefined ? undefined : { name, indent: 0, body: 1 }
+        pending = undefined
+        isMarked = false
+        continue
+      }
+      const title = line.startsWith(' ') ? undefined : head === JS_TEST ? (JS_TEST.exec(text) ?? JS_BLOCK.exec(text))?.at(-1) : head === PY_TEST && PY_FILE.test(text) ? 'pytestmark' : undefined
+      if (title !== undefined) {
+        const c = titles.get(title) ?? { plain: 0, off: 0, now: [] }
+        titles.set(title, c)
+        const isOff = head !== JS_TEST || JS_OFF.test(text)
+        if (!isAdded) c[isOff ? 'off' : 'plain'] += 1
+        else if (isOff) c.now.push(text)
+      }
+      if (head === JS_TEST) continue
+      if (!isAdded && mark?.test(text)) isMarked = true
+      const indent = indentOf(text)
+      if (!isAdded && current && indent <= (current.body ?? indent) && inBody?.test(text)) wasOff.add(current.name)
+      if (line.startsWith('-') || indent < 0) continue
+      const name = (head.exec(text) ?? (head === PY_TEST ? PY_CLASS.exec(text) : null))?.at(-1)
+      if (name !== undefined) {
+        if (pending && !isAdded && !isMarked && indent === pending.indent) off(name, pending.line)
+        pending = undefined
+        isMarked = false
+        current = isAdded ? undefined : { name, indent, body: head === GO_TEST ? indent + 1 : undefined }
+        continue
+      }
+      if (isAdded && mark?.test(text)) {
+        pending ??= { indent, line: text }
+        continue
+      }
+      if (pending && !(indent > pending.indent || BETWEEN.test(text))) pending = undefined
+      if (!current) continue
+      if (indent <= current.indent) {
+        current = undefined
+        continue
+      }
+      current.body ??= indent
+      if (isAdded && indent === current.body && inBody?.test(text)) late.push({ name: current.name, line: text })
+    }
+    for (const x of late) if (!wasOff.has(x.name)) off(x.name, x.line)
+    const isNew = all.slice(0, Math.max(from, 0)).some(l => l.startsWith('new file mode'))
+    // A new `only` switches the others off, unless one already did.
+    const isFirstOnly = head === JS_TEST && !isNew && !hadOnly.has(path) && !all.slice(Math.max(from, 0)).some(l => /^[- ]/.test(l) && JS_ONLY.test(l.slice(1)))
+    for (const [name, c] of titles) {
+      const ran = head === JS_TEST ? c.plain : isNew ? 0 : 1
+      const n = Math.max(0, Math.min(c.now.length - c.off, ran))
+      for (const [i, line] of c.now.entries()) if (i < n || (isFirstOnly && JS_ONLY.test(line))) off(name, line)
+    }
+  }
+  return out
+}
+
+const tally = (keys: readonly string[]) => {
+  const n = new Map<string, number>()
+  for (const k of keys) n.set(k, (n.get(k) ?? 0) + 1)
+  return n
+}
+const take = (left: Map<string, number>, key: string) => {
+  const n = left.get(key) ?? 0
+  left.set(key, n - 1)
+  return n > 0
+}
+
+// The tests switched off since the prompt: the ones the diff now shows less the ones it showed at the prompt.
+export function skippedTests(before: string, since: string): DeletedTest[] {
+  const name = (x: DeletedTest) => `${x.path}\0${x.name}`
+  const line = (x: DeletedTest) => `${x.path}\0${x.body[0]}`
+  const parts = [...partsByFile(before)]
+  const was = offTests(before)
+  const now = offTests(since, new Set(parts.filter(([, part]) => addedLines(part).some(l => JS_ONLY.test(l))).map(([path]) => path)))
+  // The added lines less those of the tests found: a skip at the prompt whose test was out of sight is still here.
+  const loose = (all: readonly (readonly [string, string])[], found: readonly DeletedTest[]) => {
+    const left = tally(all.flatMap(([path, part]) => addedLines(part).map(l => `${path}\0${l}`)))
+    for (const x of found) take(left, line(x))
+    return left
+  }
+  const hidden = loose(parts, was)
+  const still = loose([...partsByFile(since)], now)
+  const names = tally(was.map(name))
+  return now.filter(x => {
+    if (take(names, name(x))) return false
+    const n = hidden.get(line(x)) ?? 0
+    if (n <= (still.get(line(x)) ?? 0)) return true
+    hidden.set(line(x), n - 1)
+    return false
+  })
+}
+
 const DEFINITION = /\b(?:function\*?|def|func|fn|class|const)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)|^[-+]\s*(?:(?:public|private|protected|static|async|get|set)\s+)*(?!(?:if|for|while|switch|catch|with)\b)([A-Za-z_]\w*)\([^)]*\)\s*(?::[^={]*)?\{\s*$/
 const definedIn = (lines: readonly string[]) => lines.flatMap(l => DEFINITION.exec(l)?.slice(1).filter(Boolean) ?? [])
 
@@ -244,11 +370,11 @@ const NAME_ROOM = 60
 const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, ' ')
 
 // The indent keeps the example lines from reading as gaps of their own.
-export function deletedGap(t: Strings, tests: readonly DeletedTest[]): string {
+export function deletedGap(t: Strings, tests: readonly DeletedTest[], lead = t.gapDeleted): string {
   const list = tests.slice(0, KEEP_NAMES).map(x => `${fileName(x.path)} "${mask(oneLine(x.name)).replaceAll('"', "'").slice(0, NAME_ROOM)}"`).join('; ')
   const body = tests.flatMap(x => x.body)
   const asserts = body.filter(isAssert)
-  return [t.gapDeleted(tests.length, list), `    (${t.gapDeletedData})`, ...(asserts.length > 0 ? asserts : body).slice(0, KEEP_LINES).map(l => `    - ${shown(oneLine(l))}`)].join('\n')
+  return [lead(tests.length, list), `    (${t.gapDeletedData})`, ...(asserts.length > 0 ? asserts : body).slice(0, KEEP_LINES).map(l => `    - ${shown(oneLine(l))}`)].join('\n')
 }
 
 // The question for Claude also carries the lines, so it can answer about them.
