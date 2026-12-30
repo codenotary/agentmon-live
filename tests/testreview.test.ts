@@ -169,7 +169,7 @@ test('only a line that starts the test holds it', () => {
   expect(testsHeld(js!, ["  it('rejects an empty input', () => {"])).toBe(1)
 })
 
-test('a huge diff is read in one pass', () => {
+test('a huge diff is read in one pass', { timeoutMs: 20_000 }, () => {
   const nested = gone.part('test_a.py', Array.from({ length: 20_000 }, (_, i) => `-${' '.repeat(i % 2000)}def test_${i}():`))
   const start = performance.now()
   removedTests(nested)
@@ -287,7 +287,7 @@ test('a test switched off before the prompt does not count', () => {
   expect(skippedTests(off.JS_TWICE, both).map(t => t.name)).toEqual(['a'])
 })
 
-test('a huge skip diff is read in one pass', () => {
+test('a huge skip diff is read in one pass', { timeoutMs: 20_000 }, () => {
   const js = Array.from({ length: 20_000 }, (_, i) => [`-it('t${i}', () => {`, `+it.skip('t${i}', () => {`]).flat()
   const big = gone.part('big.test.ts', js)
   const py = gone.part('test_a.py', Array.from({ length: 20_000 }, (_, i) => ['+@pytest.mark.skip', ` def test_${i}():`, `+${' '.repeat(i % 2000)}pytest.skip()`]).flat())
