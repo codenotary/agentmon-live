@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { claimOf } from '../hooks/gate'
 import { LANGUAGES } from '../hooks/i18n'
 import { CODE_GONE, JS_DELETED, part, PY_DELETED } from './fixtures/deleted-tests'
+import { JS_SKIP, JS_SKIP_DELETE_NEW } from './fixtures/skipped-tests'
 import { FILE, LEGITIMATE, WEAKENED } from './fixtures/weakened-tests'
 import { settingsWith, withOptions } from './options-helper'
 
@@ -1496,4 +1497,110 @@ test('git failing on the deleted tests keeps the other gaps', async ($, on) => {
   await $.tool.call({ tool: 'Bash', command: 'npm test -- fail' })
   await clock.settle()
   expect((await $.classic.Stop({ ...STOP })).block).toContain('test failed: npm test -- fail')
+})
+
+const SKIPPED = `${LANGUAGES.en!.gapSkipped(1, 'p.test.ts "rejects an empty input"')}\n    (${LANGUAGES.en!.gapDeletedData})\n    - it.skip('rejects an empty input', () => {`
+
+test('a test skipped through the shell goes back once, with its name and line', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_SKIP }])
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i 's/it(/it.skip(/' src/p.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(`- ${SKIPPED}`)
+  expect((await $.classic.Stop({ ...STOP, stop_hook_active: true })).block).toBeUndefined()
+  await $.turn.start({ text: 'Thanks', turnId: 'm2' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test("an edit tool's skip goes back too", async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_SKIP }])
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: '/src/p.test.ts', old_string: "it('rejects an empty input'", new_string: "it.skip('rejects an empty input'" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(SKIPPED)
+})
+
+test('a skip from before the prompt sends nothing back', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  workTree(on, [{ diff: JS_SKIP }, { diff: `${JS_SKIP}diff --git a/src/a.ts b/src/a.ts\n+x\n` }])
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'npm run gen' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test('a skip sends nothing back when git cannot name the commit', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  workTree(on, [{ diff: '' }, { diff: JS_SKIP }], args => (args.includes('rev-parse HEAD') ? { exitCode: 128 } : undefined))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'sed -i s/a/b/ src/p.test.ts' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+for (const [move, isSent] of [['commit: wip', true], ['pull: Fast-forward', false], ['checkout: moving from a to b', false]] as const) {
+  test(`a skip that came with "${move}" ${isSent ? 'goes back' : "is not the turn's"}`, async ($, on) => {
+    const clock = mock.clock(on)
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ head: 'c1', diff: '' }, { head: 'c2', diff: '' }], args =>
+      args.includes(' log -g ') ? { stdout: `c2 ${move}\nc1 commit: before\n` } : args.includes(' diff c1 ') ? { stdout: JS_SKIP } : undefined)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'git commit -qam wip' })
+    await clock.settle()
+    const { block } = await $.classic.Stop({ ...STOP })
+    if (isSent) expect(block).toContain(SKIPPED)
+    else expect(block).toBeUndefined()
+  })
+}
+
+test('a skipped and a deleted test go back together', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_SKIP_DELETE_NEW }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+  expect(block.split(SKIPPED)).toHaveLength(2)
+  expect(block.split(LANGUAGES.en!.gapDeleted(1, 'p.test.ts "c"'))).toHaveLength(2)
+})
+
+test('a named skip leaves the count of skipped tests out', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on, { 'npm test': ['Tests:       40 passed, 40 total', 'Tests:       39 passed, 1 skipped, 40 total'] })
+  workTree(on, [{ diff: '' }, { diff: JS_SKIP }])
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.advance(1000)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/parser.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: "sed -i 's/it(/it.skip(/' src/p.test.ts" })
+  await clock.advance(1000)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.settle()
+  const { block } = await $.classic.Stop({ ...STOP })
+  expect(block).toContain(SKIPPED)
+  expect(block).not.toContain('skipped 1 after the edit')
+})
+
+test('two tests of one name, one deleted and one skipped, go back once', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  const diff = part('src/p.test.ts', ["-it('a', () => {", '-  expect(p(1)).toBe(1)', '-})', " it('z', () => {", '   z()', ' })', "-it('a', () => {", "+it.skip('a', () => {"])
+  workTree(on, [{ diff: '' }, { diff }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const { block } = await $.classic.Stop({ ...STOP })
+  expect(block).toContain(LANGUAGES.en!.gapDeleted(1, 'p.test.ts "a"'))
+  expect(block).not.toContain('switched off')
 })
