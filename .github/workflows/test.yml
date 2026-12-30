@@ -29,3 +29,32 @@ jobs:
       - run: npm install -g @anthropic-ai/claude-code
       - run: claude plugin validate .
       - run: claude plugin test .
+  directory:
+    # The plugin directory reads the `directory` branch: only what the mod runs, the README and its pictures.
+    if: github.event_name == 'push'
+    needs: [web, plugin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: node scripts/directory-export.mjs "$RUNNER_TEMP/out"
+      - run: claude plugin validate "$RUNNER_TEMP/out"
+      - name: Push the export to the directory branch
+        run: |
+          if git fetch origin directory:directory 2>/dev/null; then
+            git worktree add "$RUNNER_TEMP/tree" directory
+          else
+            git worktree add --orphan -b directory "$RUNNER_TEMP/tree"
+          fi
+          cd "$RUNNER_TEMP/tree"
+          git rm -rqf --ignore-unmatch .
+          cp -a "$RUNNER_TEMP/out/." .
+          git add -A
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Export $GITHUB_SHA"
+          git push origin directory

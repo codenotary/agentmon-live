@@ -272,6 +272,46 @@ Ask Claude for a view of your own: "make a cost view, hide the log, orange accen
 - **One network check.** It asks GitHub for the latest release. No session data goes with it. The Review page also lists a GitHub project's PRs through your own `gh` login, if you have one; `AGENTMON_REVIEW_GITHUB=off` stops it.
 - **Feedback only when you send it.** `feedback` (`b`) drafts a prompt and sends nothing. Claude writes the feedback and hands it to the pane, where you read it. `send` (`y`) posts it without your name or address to the makers' feedback service: the text, the AgentMon Live and Claude Code versions, and the language. A problem or an idea can go to GitHub as an issue instead, from a link that opens it filled in. `cancel` (`n`) drops it. `from` (`w`) names you: it adds an install ID the mod made itself and, if you set the option `feedbackIdentity`, your email or handle. Sent feedback cannot be deleted from the mod; the option `feedback: off` removes the feature. Every tenth session, and after the first `investigate` of a session, a button asks for a GitHub star; `feedback: off` hides it too. With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set there is no `send`; `AGENTMON_FEEDBACK_URL` sends to another address.
 
+### What the mod does on your machine
+
+AgentMon Live is a mod: code that runs inside Claude Code. This is all of what it runs, writes, sends and decides.
+
+**Programs it runs**, each as a fixed argument list, never through a shell:
+
+- `git`, in the session's folder: to read the branch, the changed files, what is ignored, when a file was last committed, the names of the repository's own config keys, and where the branch stands against its base, and to search tracked files. With `gitFetch: true` it also fetches the base branch, without asking for credentials.
+- `node server/web.mjs`, the web view's own server from this plugin's folder: to start it if it is not running, and to open the page in your browser.
+- `find`, only under AgentMon's debug folder: to delete debug logs older than 7 days.
+- `tail` and `grep`, on this project's Claude Code transcripts: to learn from the last 4 MB of one too large to read whole, and to count a session's compactions.
+
+**Files it writes**, under your Claude config folder (`~/.claude/agentmon-live/`) but for the last one, and nowhere in your project:
+
+- `debug/<day>/<session>.log`: the session's events, for a bug report. `debugLog: off` writes none.
+- `work/<project>.json`: session counts per project, for the Review page.
+- `edits/`: which session last edited which file (the path hashed) and when, to warn when two sessions side by side edit the same file.
+- `history/`: the last state of the five most recent sessions, written by the server.
+- `<session>.json` in the folder `AGENTMON_SPOOL` names, or in `/var/lib/agentmon-live/spool` if that exists: the session's snapshot, for a session in a VM or a container. Without either, none is written.
+
+It writes no build, start-up, settings or instructions file. When you ask Claude to change an AgentMon option, the `agentmon-config` skill has Claude edit `pluginConfigs` in your `settings.json`.
+
+**Hosts it contacts:**
+
+- `127.0.0.1` (port 47311): its own server gets the session's snapshot, to show it in your browser.
+- `api.github.com`: the latest release of this project, to tell you about an update. Nothing about your session goes with it. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` stops it.
+- `feedback.codenotary.com`: the feedback you chose to send, and nothing before you press `send`.
+- The address in `notifyUrl`, if you set one, and your OpenTelemetry endpoint with `AGENTMON_OTLP=1`: as described above.
+
+The advisor's model call goes through Claude Code's own model access, to no other host.
+
+**What its hooks do.** Every hook fails open: on an error the session goes on as if the mod were not there.
+
+- **Stop (the done gate)** is the one hook that decides. When Claude is about to stop and a check failed or ran before the last edit, no test ran, a test was deleted or switched off, or the advisor finds part of your request unanswered, it sends Claude back with the list of what is open. Otherwise Claude stops as usual. `advisorMode: off` turns it off.
+- **Tool calls, permission checks, subagent starts, compaction, loaded instructions and skills, session start and model switch** are watched for the pane and passed on unchanged. It never allows, denies or rewrites a call, and never changes a permission mode.
+- **Its own tool.** The mod adds one tool, `feedback`, and answers it itself: the draft Claude writes is held for you to read in the pane. It stands in for no other tool.
+- **The pane and the band above the prompt** are drawn by the mod. It draws on no other part of Claude Code.
+- **The prompt box** is filled only when you press `update` or `feedback`: the text is drafted there and you send it.
+
+It adds one command, `/agentmon`, and three skills (`agentmon-config`, `agentmon-review`, `agentmon-view`).
+
 To remove it: `claude plugin uninstall agentmon-live`.
 
 ## Make it yours

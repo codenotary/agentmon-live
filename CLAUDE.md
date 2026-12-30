@@ -37,6 +37,7 @@ After a change in `web/`, also run `node scripts/web-shot.mjs <out dir>` (setup 
 - `hooks/testreview.ts`: spots test-file edits that take checks out, for a review item beside the green run; fixtures in `tests/fixtures/weakened-tests.ts`. Also names the tests a turn deleted (`removedTests`, `deletedTests`); fixtures in `tests/fixtures/deleted-tests.ts`; and the tests it switched off (`offTests`, `skippedTests`), fixtures in `tests/fixtures/skipped-tests.ts`.
 - `hooks/i18n.ts` (English), `hooks/lang/<code>.ts` (de, fr, es, zh, ja), `hooks/learn-strings.ts` (learning and bench text, all six).
 - `skills/agentmon-config/SKILL.md`: tells Claude how to change the options from chat; keep its table in step with `applyOptions` in `hooks/options.ts`.
+- `scripts/directory-export.mjs`: writes the tree Anthropic's plugin directory reads (only what the mod runs, the README and its pictures); CI pushes it to the `directory` branch after each green push to `main`. A new file the mod or the server reads outside `hooks/`, `server/`, `skills/`, `types/` goes in its `KEEP`. Tested from `tests/web/directory.test.mjs`.
 - `types/index.d.ts`: state contract. `SessionRecord`, `Bench`, `BenchRow`, `Learned` live here.
 - `tests/*.test.ts(x)`: one file per part; transcript fixtures in `tests/fixtures/`. `tests/web/*.test.mjs`: the server, run with `node --test`.
 
