@@ -8,7 +8,7 @@ import type { Strings } from './i18n'
 const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|spec)\/|(?:\.|_)(?:test|spec)\.\w+$|(?:^|\/)test_[^/]*\.py$/i
 export const isTestPath = (path: string) => TEST_PATH.test(path)
 
-const ASSERT = /\b(?:expect|assert\w*|should|require\.\w+|self\.assert\w+|t\.(?:Error|Fatal)\w*)\s*[(.!]|^\s*assert\s/g
+const ASSERT = /\b(?:expect|assert\w*|should|require\.[A-Z]\w*|self\.assert\w+|t\.(?:Error|Fatal)\w*)\s*[(.!]|^\s*assert\s/g
 const SKIP = /\b(?:it|test|describe|context|suite|specify)(?:\.\w+)?\.(?:skip|only|todo)\b|\b(?:this|pytest)\.skip\(|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip\w*\(|#\[ignore|@Ignore\b|@Disabled\b/g
 const COMMENT = /^\s*(?:\/\/|#(?!\[)|\*)/
 
@@ -197,20 +197,24 @@ export function removedTests(diff: string, withReplaced = false): DeletedTest[] 
   return out
 }
 
-// How many of the lines git found for a test's name hold a test of that name.
-export function testsHeld(test: DeletedTest, lines: readonly string[]): number {
-  if (test.isQuoted) return lines.filter(l => !COMMENT.test(l)).length
-  const head = testHead(test.path)!
+// The lines that start a test, by index; a Rust fn only below a test attribute.
+function headsIn(head: RegExp, lines: readonly string[]): { at: number; name: string }[] {
   let isAttr = false
-  return lines.filter(text => {
+  return lines.flatMap((text, at) => {
     if (RS_ATTR.test(text)) {
       isAttr ||= RS_TEST.test(text)
-      return false
+      return []
     }
     const wasAttr = isAttr
     isAttr = false
-    return head.exec(text)?.at(-1) === test.name && (head !== RS_FN || wasAttr)
-  }).length
+    const name = head.exec(text)?.at(-1)
+    return name !== undefined && (head !== RS_FN || wasAttr) ? [{ at, name }] : []
+  })
+}
+
+// How many of the lines git found for a test's name hold a test of that name.
+export function testsHeld(test: DeletedTest, lines: readonly string[]): number {
+  return test.isQuoted ? lines.filter(l => !COMMENT.test(l)).length : headsIn(testHead(test.path)!, lines).filter(h => h.name === test.name).length
 }
 
 const KEEP_DELETED = 10
@@ -363,6 +367,177 @@ export function codeGone(diff: string): (test: DeletedTest) => boolean {
   const kept = new Set([...definedIn(diff.split('\n').filter(l => /^\+(?!\+\+)/.test(l))), ...removedTests(diff).filter(x => !x.isQuoted).map(x => x.name)])
   const gone = new Set(definedIn(code).filter(name => !kept.has(name)))
   return test => [...test.body.join('\n').matchAll(/\b([A-Za-z_]\w*)\s*\(|<([A-Za-z_]\w*)/g)].some(m => gone.has(m[1] ?? m[2]!))
+}
+
+const LINE_MAX = 500
+const MAX_OPEN = 20
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
+// Wider than ASSERT on purpose: whatever may check keeps a test out of the list.
+const CHECK = /(?:assert|expect|should|verif|equal|throw)\w*\s*[(!]|(?:\b|_)(?:must|check|validat|ensure|require|invariant|fail|fatal|panic|exit|unwrap|unreachable|raise|warns|reject|ok|snapshot|wait(?:For|Until)|(?:get|find)(?:All)?By)\w*\s*[(!]|\b(?:expect|assert|should|require|is|cy)\.|\bdone\([^)]|\b(?:throw|raise)\s|^\s*assert\s|#\[should_panic/i
+// Go: testify through an object (`a.NoError(err)`), and every `t.` call but the ones that only log or set up. Any language: a check passed by name (`rows.forEach(checkRow)`).
+const CHECK_CASED = /[(,]\s*(?:assert|expect|check|verify|validate|ensure)[A-Z_]\w*\s*[,)]|\.(?:No)?Error\w*\([^)]|\.(?:Not)?(?:Nil|Empty|Zero|Contains|True|False|Panics|Eventually|ElementsMatch|JSONEq)\w*\(|\bt\.(?![Ll]og|[Ss]kip|Run\b.*\bfunc\b|(?:Helper|Parallel|Cleanup|TempDir|Setenv|Name|Context|Chdir|Deadline|Output|Attr)\b)\w/
+// Go only: elsewhere `t` is any variable.
+const HANDED_T = /(?:^|[(,])\s*t\s*[,)]/
+// A test that hands back a result fails through it.
+const RETURNS = /->\s*(?!None\b)\w/
+// A test that must fail to pass, by its first line or a marker above it.
+const MUST_FAIL = /\.fail(?:s|ing)\b|\bxfail\b|\bexpectedFailure\b/
+// A check on fixed values cannot fail.
+const TRIVIAL = /^(?:(?:await\s+)?expect\((true|false|null|\d+)\)\.to(?:Be|Equal|StrictEqual)\(\1\)|expect\((?:true|1)\)\.toBe(?:Truthy|Defined)\(\)|(?:self\.assertTrue\(|(?:assert|require)\.True\(t,\s*|assert(?:\.ok|!)?\s*\(?)(?:true|True|1)\)?|(?:self\.assertEqual|(?:assert|require)\.(?:Equal|equal|strictEqual)|assert_eq!)\((?:t,\s*)?(true|True|\d+),\s*\2\)|assert\s+(True|\d+)\s*==\s*\3);?$/
+const isTrivial = (line: string) => TRIVIAL.test(line.replace(/(?:\/\/|#).*/, '').trim())
+// Says no more than the bare call it wraps, while that call is still made.
+const NO_THROW = /\.(?:not\.to(?:Throw|\.throw)|to\.not\.throw|doesNot(?:Throw|Reject)|NotPanics)/
+const WRAPPER = /^(?:expect|assert|require|resolves|not|to|throw\w*|toThrow\w*|doesNot\w+|NotPanics\w*|await|async|function|func|t)$/
+const HOOK = /^\s*(?:(?:test\.)?(?:before|after)(?:Each|All)?\s*\(|def\s+(?:setUp|tearDown|setup_method|teardown_method|setup_function|teardown_function)\b)/
+const AUTOUSE = /\bautouse\s*=\s*True/
+const CLOSER = /^\s*[)}\]]/
+const NO_CALL = /^(?:if|for|while|switch|catch|function|return|await|typeof|match|def|fn|func|async|new|in|of|and|or|not|elif|lambda|e?print\w*|log\w*|info|debug|warn|error|trace|dbg|puts|pprint)$/i
+
+const isBlank = (line: string) => indentOf(line) < 0
+const isLost = (line: string) => !COMMENT.test(line) && isAssert(line) && !isTrivial(line)
+const isCheck = (line: string) => line.length > LINE_MAX || (!COMMENT.test(line) && (CHECK.test(line) || CHECK_CASED.test(line)) && !isTrivial(line))
+const CALL = /(?<![\w$])([A-Za-z_$][\w$]*)(?:::)?(?:<[^<>()]*(?:<[^<>()]*>[^<>()]*)*>)?\s*!?\(/g
+const BY_NAME = /(?:\.(?:forEach|map|then|each)|\b(?:before|after)\w*)\(([\w$]+)\)/g
+const callsIn = (line: string) => [...line.matchAll(CALL), ...line.matchAll(BY_NAME)].map(m => m[1]!)
+
+// The assertions among removed lines, less the no-throw checks whose call the body still makes; one over several lines is judged with its closing line.
+function lostOf(gone: readonly string[], body: readonly string[]): string[] {
+  const made = new Set(gone.some(l => NO_THROW.test(l)) ? body.filter(l => !COMMENT.test(l)).flatMap(l => [...callsIn(l), ...[...l.matchAll(/\.([\w$]+)/g)].map(m => m[1]!)]) : [])
+  return gone.filter((line, i) => {
+    if (!isLost(line)) return false
+    let end = i
+    if (/[({]$/.test(line.trimEnd())) do end += 1; while (end < gone.length && (isBlank(gone[end]!) || indentOf(gone[end]!) > indentOf(line)))
+    if (!NO_THROW.test(gone[end] ?? '')) return true
+    const words = gone.slice(i, end + 1).flatMap(l => l.match(/[\w$]+/g) ?? []).filter(w => !WRAPPER.test(w))
+    return words.length > 0 && !words.some(w => made.has(w))
+  })
+}
+
+// Each run of removed lines by the line of the current file it sat before, and the lines the diff added; stale when `file` does not read as the diff says.
+function sides(part: string, file?: readonly string[]) {
+  const runs = new Map<number, string[]>()
+  const added = new Set<number>()
+  let n = 0
+  let isStale = false
+  for (const line of part.replace(/\n$/, '').split('\n')) {
+    const hunk = HUNK.exec(line)
+    if (hunk) n = Number(hunk[1]) + (hunk[2] === '0' ? 1 : 0)
+    if (hunk || n === 0 || line.startsWith('\\')) continue
+    if (line.startsWith('-')) {
+      if (!runs.has(n)) runs.set(n, [])
+      runs.get(n)!.push(line.slice(1))
+      continue
+    }
+    if (line.startsWith('+')) added.add(n)
+    isStale ||= file !== undefined && file[n - 1] !== line.slice(1).replace(/\r$/, '')
+    n += 1
+  }
+  return { runs, added, isStale }
+}
+
+// The test files a diff takes an assertion out of: the ones worth reading.
+export const lostIn = (diff: string) => [...partsByFile(diff)].filter(([path, part]) => testHead(path) && part.split('\n').some(l => l.startsWith('-') && isLost(l.slice(1)))).map(([path]) => path).slice(0, KEEP_FILES)
+
+// Code under test may throw or unwrap with no check in it, so only a real assertion counts there.
+const holds = (path: string) => (isTestPath(path) ? isCheck : isLost)
+
+// The functions of a file that hold a check or call one that does; `''` stands for a hook around every test.
+function asserting(path: string, lines: readonly string[]): Set<string> {
+  const out = new Set<string>()
+  let isHit = holds(path)
+  const callers = new Map<string, Set<string>>()
+  const open: { names: string[]; indent: number }[] = []
+  for (const line of lines) {
+    const indent = indentOf(line)
+    if (indent < 0) continue
+    while (open.length > 0 && indent <= open.at(-1)!.indent && !CLOSER.test(line)) open.pop()
+    const names = HOOK.test(line) ? [''] : TEST_START.test(line) || JS_BLOCK.test(line) || line.length > LINE_MAX ? [] : definedIn([`+${line}`])
+    if (names.length > 0 && open.length < MAX_OPEN) open.push({ names, indent })
+    const around = open.flatMap(x => x.names)
+    if (/^\s*#\[cfg\(test\)/.test(line)) isHit = isCheck
+    if (isHit(line) || /\bpanic!/.test(line)) for (const name of around) out.add(name)
+    else if (around.length > 0) for (const call of callsIn(line)) {
+      if (!callers.has(call)) callers.set(call, new Set())
+      for (const name of around) callers.get(call)!.add(name)
+    }
+    if (AUTOUSE.test(line)) out.add('')
+  }
+  // A set also walks what is added on the way.
+  for (const name of out) for (const caller of callers.get(name) ?? []) out.add(caller)
+  return out
+}
+
+// The functions a diff puts a check into, by the names its hunks show.
+function gained(diff: string): Set<string> {
+  const out = new Set<string>()
+  let names: string[] = []
+  let isHit = false
+  const flush = () => {
+    if (isHit) for (const name of names) out.add(name)
+    names = []
+    isHit = false
+  }
+  for (const [path, part] of partsByFile(diff)) {
+    for (const line of part.split('\n')) {
+      const isHunk = line.startsWith('@@')
+      if (isHunk) flush()
+      if (line.startsWith('-') || line.length > LINE_MAX) continue
+      names.push(...definedIn([`+${isHunk ? line.replace(/^@@.*?@@ ?/, '') : line.slice(1)}`]))
+      isHit ||= line.startsWith('+') && holds(path)(line.slice(1))
+    }
+    flush()
+  }
+  return out
+}
+
+// The tests still in place that the turn left with no check: one of its assertions went since the prompt and nothing that may check is left in it, by the current files (`files`, by path).
+// shortcut: patterns and indentation, not a parser, and when unsure it names nothing: a one-line test, one renamed or moved in the same change, a check that went before the prompt and one never committed are not seen; a Go call handed `t` that only sets up (`newServer(t)`) reads as a check; a helper in another file that asserted before under a plain name reads as no check; upgrade when a real case is missed or a false one sent back.
+export function emptiedTests(before: string, since: string, files: ReadonlyMap<string, string>): DeletedTest[] {
+  if (files.size === 0) return []
+  const old = new Set([...partsByFile(before)].flatMap(([path, part]) => [...sides(part).runs.values()].flat().map(l => `${path}\0${l.trim()}`)))
+  const moved = gained(since)
+  const out: DeletedTest[] = []
+  for (const [path, part] of partsByFile(since)) {
+    const head = testHead(path)
+    const text = files.get(path)
+    if (!head || text === undefined) continue
+    const lines = text.split(/\r?\n/)
+    const { runs, added, isStale } = sides(part, lines)
+    const helpers = asserting(path, lines)
+    if (isStale || helpers.has('')) continue
+    const heads = headsIn(head, lines)
+    // A marker above a test's first line belongs to that test.
+    const tops = heads.map(h => {
+      let top = h.at
+      while (top > 0 && /^\s*[@#]/.test(lines[top - 1]!)) top -= 1
+      return top
+    })
+    for (const [k, h] of heads.entries()) {
+      const first = lines[h.at]!
+      const indent = indentOf(first)
+      let end = h.at + 1
+      while (end < lines.length && (isBlank(lines[end]!) || COMMENT.test(lines[end]!) || indentOf(lines[end]!) > indent)) end += 1
+      if ((head === GO_TEST && h.name.startsWith('Example')) || (head !== PY_TEST && !(end < lines.length && indentOf(lines[end]!) === indent && CLOSER.test(lines[end]!)))) continue
+      const body = lines.slice(h.at + 1, end)
+      // A run that also took a line at the test's own indent took more than its body: a neighbour deleted, or the test moved.
+      const gone = [...body, ''].flatMap((_, i) => {
+        const run = runs.get(h.at + i + 2) ?? []
+        return run.every(l => isBlank(l) || indentOf(l) > indent) ? run : []
+      })
+      const lost = lostOf(gone, body).filter(l => !old.has(`${path}\0${l.trim()}`))
+      if (lost.length === 0) continue
+      const m = head.exec(first)!
+      const rest = first.slice(m.index + m[0].length)
+      const left = [...lines.slice(tops[k], h.at), rest, ...lines.slice(h.at + 1, Math.max(end + 1, tops[k + 1] ?? lines.length))]
+      if (RETURNS.test(rest) || left.some(isCheck) || (head === GO_TEST && left.some(l => HANDED_T.test(l) && !COMMENT.test(l) && !isTrivial(l))) || [m[0], ...lines.slice(tops[k], h.at)].some(l => MUST_FAIL.test(l))) continue
+      const had = new Set([...gone, ...body.filter((_, i) => !added.has(h.at + i + 2))].flatMap(l => l.match(/[\w$]+/g) ?? []))
+      const isNew = (line: string) => !COMMENT.test(line) && !isTrivial(line) && callsIn(line).some(c => !had.has(c) && !NO_CALL.test(c))
+      const names = [...left.flatMap(callsIn), ...(head === PY_TEST ? (rest.match(/\w+/g) ?? []) : [])]
+      if (body.some(isNew) || names.some(c => helpers.has(c) || moved.has(c))) continue
+      out.push({ path, name: h.name, isQuoted: head === JS_TEST, body: lost.map(l => l.trim()) })
+    }
+  }
+  return out.slice(0, KEEP_DELETED)
 }
 
 const KEEP_NAMES = 3
