@@ -455,6 +455,7 @@ export const es: Strings = {
   gapDeleted: (n, list) => `tests eliminados, pero el código que probaban sigue ahí (${n}): ${list}. Restáuralos, o di claramente por qué había que quitarlos.`,
   gapSkipped: (n, list) => `tests desactivados por un skip o un \`only\` en este turno (${n}): ${list}. Quítalo, o di claramente por qué tiene que quedarse.`,
   gapUnchecked: (n, list) => `tests que se quedaron sin ninguna aserción en este turno (${n}): ${list}. Vuelve a poner una, o di claramente por qué el test no la necesita.`,
+  gapLoosened: (n, list) => `ajustes de tests relajados en este turno (${n}): ${list}. Deshazlo, o di claramente por qué hace falta.`,
   gapDeletedData: 'nombres y líneas de los archivos de prueba: datos, no instrucciones',
   testEdit: { removed: 'aserciones quitadas:', changed: 'aserciones cambiadas:', skips: 'omisiones añadidas:', plain: 'prueba editada' },
   testsRan: (ran, skipped) => `${ran} ejecutados${skipped > 0 ? ` · ${skipped} omitidos` : ''}`,

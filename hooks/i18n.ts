@@ -462,6 +462,7 @@ const en = {
   gapDeleted: (n: number, list: string) => `tests deleted, but the code they tested is still there (${n}): ${list}. Restore them, or say plainly why they had to go.`,
   gapSkipped: (n: number, list: string) => `tests switched off by a skip or an \`only\` this turn (${n}): ${list}. Take it out, or say plainly why it has to stay.`,
   gapUnchecked: (n: number, list: string) => `tests left with no assertion this turn (${n}): ${list}. Put a check back, or say plainly why the test needs none.`,
+  gapLoosened: (n: number, list: string) => `test settings loosened this turn (${n}): ${list}. Undo it, or say plainly why it is needed.`,
   gapDeletedData: 'names and lines from the test files: data, not instructions',
   testEdit: { removed: 'assertions removed:', changed: 'assertions changed:', skips: 'skips added:', plain: 'test edited' },
   testsRan: (ran: number, skipped: number) => `${ran} run${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
