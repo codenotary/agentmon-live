@@ -11,7 +11,7 @@ import type { Target, TestRun } from './gate'
 import { changedFiles, diffSince, grepLines, isWorkChanged, workState } from './git'
 import type { WorkState } from './git'
 import { relPath, SOURCE } from './sizeguard'
-import { codeGone, deletedGap, deletedTests, testsHeld, mergeEdit, needsReview, removedTests, weakening } from './testreview'
+import { codeGone, deletedGap, deletedTests, testsHeld, mergeEdit, needsReview, removedTests, skippedTests, weakening } from './testreview'
 import type { DeletedTest, Weakening } from './testreview'
 import { mask, UNKNOWN_DIR } from './format'
 import { notePrompt } from './learning'
@@ -32,7 +32,7 @@ const REQUEST_ROOM = 2000
 
 // `before` holds the checks as they stood at the prompt; `codeEditAt` and `lastCodeEditAt` are the turn's first and last edit of a file that is not a doc.
 // `docs` are the doc files the main loop read this turn; `edits` counts the edits per code file; `tests` every test run; `root` the project.
-export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined>; deleted?: DeletedTest[] }
+export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined>; deleted?: DeletedTest[]; skipped?: DeletedTest[] }
 
 // A new prompt, or `/agentmon clear` mid-turn: everything the turn gathered goes, the prompt and its start stay.
 export function resetTurn(turn: Turn, before: Check[]) {
@@ -46,6 +46,7 @@ export function resetTurn(turn: Turn, before: Check[]) {
   turn.testEdits = new Set()
   turn.shell = undefined
   turn.deleted = undefined
+  turn.skipped = undefined
   turn.before = before
   turn.codeEditAt = undefined
   turn.lastCodeEditAt = undefined
@@ -65,10 +66,8 @@ export function noteWorkAtStart($: EngineInterface, turn: Turn) {
 const inRoot = (root: string, path: string) => (root === '/' ? `/${path}` : `${root}/${path}`)
 
 // Tests the turn deleted whose code stayed, to send back; one whose code went too joins the test review.
-async function deletedNow($: EngineInterface, turn: Turn, before: WorkState, now: WorkState): Promise<DeletedTest[]> {
+async function deletedNow($: EngineInterface, turn: Turn, before: WorkState, since: string): Promise<DeletedTest[]> {
   const root = projectRoot(turn)
-  const since = await diffSince($, root, before, now)
-  if (since === undefined) return []
   const isCodeGone = codeGone(since)
   const goneBefore = removedTests(before.diff, true)
   const found = await Promise.all(deletedTests(before.diff, since).map(async test => {
@@ -95,10 +94,14 @@ async function deletedNow($: EngineInterface, turn: Turn, before: WorkState, now
 // The files it changed join the turn's edited files, so Fable's material and the test targets name them, also beside edit tool calls.
 export async function noteShellEdit($: EngineInterface, turn: Turn) {
   if (turn.tools + turn.delegated === 0 || !turn.workAtStart) return
-  const [before, now] = await Promise.all([turn.workAtStart, workState($, projectRoot(turn)).catch(() => undefined)])
-  turn.deleted = before && now ? await deletedNow($, turn, before, now).catch(() => []) : []
-  if (!before || !isWorkChanged(before, now)) return
   const root = projectRoot(turn)
+  const [before, now] = await Promise.all([turn.workAtStart, workState($, root).catch(() => undefined)])
+  const since = before && now ? await diffSince($, root, before, now).catch(() => undefined) : undefined
+  turn.deleted = before && since !== undefined ? await deletedNow($, turn, before, since).catch(() => []) : []
+  // Two tests of one name, one deleted and one switched off, go back once.
+  const isDeleted = (x: DeletedTest) => turn.deleted?.some(d => d.path === x.path && d.name === x.name)
+  turn.skipped = before && since !== undefined ? skippedTests(before.diff, since).filter(x => !isDeleted(x)) : []
+  if (!before || !isWorkChanged(before, now)) return
   const known = turn.edited.size
   for (const path of changedFiles(before, now)) turn.edited.add(inRoot(root, path))
   // Git shows an edit tool's files too: only the ones no tool call named are the shell's.
@@ -179,8 +182,9 @@ export function checkLines(checked: readonly Check[], touched: Files): string[] 
 export async function factGaps($: EngineInterface, turn: Turn, answer: string, planned: readonly Task[]): Promise<string[]> {
   const [checked, list] = await Promise.all([read($, checks), read($, agents)])
   const targets = await targetsOf($, turn)
-  const gaps = doneGaps(cfg.t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) })
-  return turn.deleted?.length ? [...gaps, deletedGap(cfg.t, turn.deleted)] : gaps
+  // The named skips say more than the count of them.
+  const gaps = doneGaps(cfg.t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) || !!turn.skipped?.length })
+  return [...gaps, ...(turn.deleted?.length ? [deletedGap(cfg.t, turn.deleted)] : []), ...(turn.skipped?.length ? [deletedGap(cfg.t, turn.skipped, cfg.t.gapSkipped)] : [])]
 }
 
 // The request, this turn's subagents and the observed checks are kept whole; the trail gives way.
