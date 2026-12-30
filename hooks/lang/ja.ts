@@ -452,6 +452,7 @@ export const ja: Strings = {
   gapUncovered: (dir, files) => `${dir}: 変更あり（${files}）。変更後に実行したテストはどれもここに届いていません`,
   gapEmpty: command => `${command} はテストを1件も実行していません`,
   gapDropped: (command, ran, skipped, ranNow, skippedNow) => `${command} は変更後に ${ranNow} 件実行・${skippedNow} 件スキップ（変更前は ${ran} 件実行・${skipped} 件スキップ）`,
+  gapDeleted: (n, list) => `テストが削除されましたが、対象のコードは残っています（${n} 件）: ${list}。元に戻すか、削除が必要だった理由をはっきり述べてください。`,
   testEdit: { removed: '削除したアサーション:', changed: '変更したアサーション:', skips: '追加したスキップ:', plain: 'テスト編集' },
   testsRan: (ran, skipped) => `${ran} 件実行${skipped > 0 ? ` · ${skipped} 件スキップ` : ''}`,
   askClaude: 'Claude に聞く',

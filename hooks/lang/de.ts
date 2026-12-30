@@ -452,6 +452,7 @@ export const de: Strings = {
   gapUncovered: (dir, files) => `${dir}: geändert (${files}), aber kein Testlauf nach der Änderung hat es erreicht`,
   gapEmpty: command => `${command} hat keine Tests ausgeführt`,
   gapDropped: (command, ran, skipped, ranNow, skippedNow) => `${command} hat nach der Änderung ${ranNow} Tests ausgeführt und ${skippedNow} übersprungen, davor ${ran} und ${skipped}`,
+  gapDeleted: (n, list) => `Tests gelöscht, aber der getestete Code ist noch da (${n}): ${list}. Stell sie wieder her oder sag klar, warum sie weg mussten.`,
   testEdit: { removed: 'Prüfungen entfernt:', changed: 'Prüfungen geändert:', skips: 'Überspringen ergänzt:', plain: 'Test geändert' },
   testsRan: (ran, skipped) => `${ran} gelaufen${skipped > 0 ? ` · ${skipped} übersprungen` : ''}`,
   askClaude: 'Claude fragen',

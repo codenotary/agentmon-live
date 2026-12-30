@@ -132,7 +132,7 @@ async function judgeTurn($: EngineInterface, turn: Turn, answer: string) {
   if (cfg.advisorMode === 'off' || !listening((await read($, advisor)).isOn)) return undefined
   await noteShellEdit($, turn)
   // A background agent from an earlier turn does not hold every later turn's gate.
-  if (!(turn.tools >= MIN_TOOLS_FOR_DONE_CHECK || turn.edited.size > 0 || turn.delegated > 0 || turn.lastCodeEditAt !== undefined) || (await read($, agents)).some(a => a.status === 'running' && a.startedAt >= turn.startedAt)) return undefined
+  if (!(turn.tools >= MIN_TOOLS_FOR_DONE_CHECK || turn.edited.size > 0 || turn.delegated > 0 || turn.lastCodeEditAt !== undefined || (turn.deleted?.length ?? 0) > 0) || (await read($, agents)).some(a => a.status === 'running' && a.startedAt >= turn.startedAt)) return undefined
   return openGaps($, turn, answer)
 }
 

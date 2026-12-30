@@ -452,6 +452,7 @@ export const es: Strings = {
   gapUncovered: (dir, files) => `${dir}: modificado (${files}), pero ningún test ejecutado tras el cambio lo alcanzó`,
   gapEmpty: command => `${command} no ejecutó ningún test`,
   gapDropped: (command, ran, skipped, ranNow, skippedNow) => `${command} ejecutó ${ranNow} tests y omitió ${skippedNow} tras el cambio, frente a ${ran} y ${skipped} antes`,
+  gapDeleted: (n, list) => `tests eliminados, pero el código que probaban sigue ahí (${n}): ${list}. Restáuralos, o di claramente por qué había que quitarlos.`,
   testEdit: { removed: 'aserciones quitadas:', changed: 'aserciones cambiadas:', skips: 'omisiones añadidas:', plain: 'prueba editada' },
   testsRan: (ran, skipped) => `${ran} ejecutados${skipped > 0 ? ` · ${skipped} omitidos` : ''}`,
   askClaude: 'preguntar a Claude',
