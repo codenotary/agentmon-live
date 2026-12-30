@@ -1,5 +1,5 @@
 # Written by Claude Code when it loads the mod
-.claude-plugin/types/
+.claude-plugin/types
 .mcpb-cache/
 
 # Packaging
@@ -7,7 +7,7 @@
 *.tgz
 
 # Dependencies and tooling
-node_modules/
+node_modules
 *.tsbuildinfo
 
 # Logs
@@ -32,3 +32,6 @@ __pycache__/
 # VS Code extension packaging
 vscode/server/
 *.vsix
+
+# Local design notes and plans
+docs/superpowers

@@ -13,7 +13,7 @@ var SECTION_KEYS = { o: "overview", c: "calls", v: "verification", a: "agents", 
 var levelOf = (pct) => pct === void 0 ? "" : pct >= 80 ? "bad" : pct >= 60 ? "warn" : "good";
 
 // src/view.ts
-var PANELS = ["Instruments", "Flow", "Waterfall", "TurnClock", "Events", "Running", "Steps", "Calls", "Insights", "Checks", "Tasks", "Agents", "Files", "Log"];
+var PANELS = ["Instruments", "Flow", "Destinations", "Waterfall", "TurnClock", "Events", "Running", "Steps", "Calls", "Insights", "Checks", "Tasks", "Agents", "Files", "Log"];
 var TOKENS = ["--page", "--surface", "--surface-1", "--surface-2", "--surface-3", "--header", "--line", "--line-soft", "--line-input", "--ink", "--heading", "--ink-2", "--ink-3", "--signal", "--signal-bright", "--signal-soft", "--good", "--warn", "--bad", "--good-soft", "--warn-soft", "--bad-soft", "--info", "--info-line", "--ramp-1", "--ramp-2", "--ramp-3", "--ramp-4", "--ramp-5", "--ramp-other"];
 var BUILT_IN = Object.values(SECTION_KEYS);
 var FORMATS = ["usd", "count", "dur", "pct", "time"];

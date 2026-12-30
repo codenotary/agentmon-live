@@ -100,7 +100,7 @@ await fetch(`${url}state/readme`, { method: 'POST', headers: { 'content-type': '
 mkdirSync(OUT, { recursive: true })
 const browser = await chromium.launch()
 const page = await browser.newPage({ colorScheme: 'dark', viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
-await page.goto(url)
+await page.goto(`${url}#session`)
 await page.waitForSelector('[data-testid=instruments]')
 // In a picture of one section, the bar that stays on top while scrolling would cover it.
 await page.addStyleTag({ content: 'header { position: static !important; }' })
@@ -112,6 +112,19 @@ for (const [name, selector] of Object.entries(shots)) {
   if (await where.count() === 0) problems.push(`no ${selector}`)
   else await where.screenshot({ path: join(OUT, `${name}.png`) })
 }
+// Calls that reach other systems, for the Destinations picture only.
+const reach = [
+  [100, 'psql -h shop-db1 -c "select code, amount from coupons limit 20"', 'db', 'shop-db1', 900],
+  [90, 'psql "$DATABASE_URL" -f checks/rounding.sql', 'db', undefined, 700],
+  [80, 'curl -s https://api.stripe.com/v1/coupons', 'web', 'api.stripe.com', 600],
+  [52, 'ssh admin@web2 systemctl status shop-api', 'ssh', 'admin@web2', 1200],
+  [40, 'kubectl --context staging rollout status deploy/shop-api', 'k8s', 'staging', 4000, true],
+  [3, 'ssh admin@web2 tail -n 50 /var/log/shop-api.log', 'ssh', 'admin@web2'],
+].map(([at, what, kind, name, ms, isFailed], i) => ({ id: `reach-${i}`, at: ago(at), who: MAIN, tool: 'Bash', what, dest: [{ kind, ...(name ? { name } : {}), source: 'command' }], ...(ms ? { ms } : {}), ...(isFailed ? { isFailed, error: 'exit 1' } : {}) }))
+await fetch(`${url}state/readme`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...snapshot, trace: [...trace, ...reach].sort((x, y) => x.at - y.at), active: [...running, ...reach.filter(c => c.ms === undefined).map(c => ({ ...c, startedAt: c.at }))] }) })
+const map = page.locator('#destinations')
+await map.waitFor()
+await map.screenshot({ path: join(OUT, 'destinations.png') })
 // The moving picture: the same session replayed up to each moment, `t` seconds before its end.
 const atMoment = t => {
   const now = ago(t)
@@ -135,7 +148,7 @@ const frameDir = mkdtempSync(join(tmpdir(), 'readme-frames-'))
 // The page must meet the session at its start, or the final Focus items show as cleared.
 await fetch(`${url}state/readme`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(atMoment(112)) })
 const live = await browser.newPage({ colorScheme: 'dark', viewport: { width: 1440, height: 860 }, reducedMotion: 'reduce' })
-await live.goto(url)
+await live.goto(`${url}#session`)
 await live.waitForSelector('[data-testid=instruments]')
 for (let t = 112, i = 0; t >= 0; t -= 2, i += 1) {
   await fetch(`${url}state/readme`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(atMoment(t)) })

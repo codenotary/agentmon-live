@@ -12,7 +12,7 @@ if (mode !== 'index' && mode !== 'check') {
 const repo = await repoOf(dir)
 const index = repo && (await readIndex(repo))
 if (!index) {
-  console.error(`not a git project with commits: ${dir}`)
+  console.error(`not a git project with commits, or its .git/config has settings AgentMon does not know to be harmless: ${dir}`)
   process.exit(2)
 }
 const file = join(reviewsDir(), `${index.repo.id}.json`)

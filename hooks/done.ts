@@ -1,18 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import type { Check, Task } from '../types'
+import type { Check, Files, Task } from '../types'
 import { attentionOf } from './attention'
 import type { Attention, Person } from './attention'
 import { PROMPT_CHURN_EDITS } from './bench'
 import { addNote, consult } from './advisor'
 import { coverageGaps, doneGaps, droppedRuns, isDoc, isWithin, reaches, testCfg } from './gate'
 import type { Target, TestRun } from './gate'
-import { changedFiles, isWorkChanged, workState } from './git'
+import { changedFiles, diffSince, grepLines, isWorkChanged, workState } from './git'
 import type { WorkState } from './git'
 import { relPath, SOURCE } from './sizeguard'
-import { mergeEdit, needsReview } from './testreview'
-import type { Weakening } from './testreview'
+import { codeGone, deletedGap, deletedTests, testsHeld, mergeEdit, needsReview, removedTests, weakening } from './testreview'
+import type { DeletedTest, Weakening } from './testreview'
 import { mask, UNKNOWN_DIR } from './format'
 import { notePrompt } from './learning'
 import { cfg, INIT, isLive } from './state'
@@ -32,7 +32,7 @@ const REQUEST_ROOM = 2000
 
 // `before` holds the checks as they stood at the prompt; `codeEditAt` and `lastCodeEditAt` are the turn's first and last edit of a file that is not a doc.
 // `docs` are the doc files the main loop read this turn; `edits` counts the edits per code file; `tests` every test run; `root` the project.
-export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined> }
+export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined>; deleted?: DeletedTest[] }
 
 // A new prompt, or `/agentmon clear` mid-turn: everything the turn gathered goes, the prompt and its start stay.
 export function resetTurn(turn: Turn, before: Check[]) {
@@ -45,6 +45,7 @@ export function resetTurn(turn: Turn, before: Check[]) {
   turn.tests = []
   turn.testEdits = new Set()
   turn.shell = undefined
+  turn.deleted = undefined
   turn.before = before
   turn.codeEditAt = undefined
   turn.lastCodeEditAt = undefined
@@ -61,16 +62,45 @@ export function noteWorkAtStart($: EngineInterface, turn: Turn) {
   turn.workAtStart = cfg.advisorMode === 'off' ? undefined : workState($, projectRoot(turn)).catch(() => undefined)
 }
 
+const inRoot = (root: string, path: string) => (root === '/' ? `/${path}` : `${root}/${path}`)
+
+// Tests the turn deleted whose code stayed, to send back; one whose code went too joins the test review.
+async function deletedNow($: EngineInterface, turn: Turn, before: WorkState, now: WorkState): Promise<DeletedTest[]> {
+  const root = projectRoot(turn)
+  const since = await diffSince($, root, before, now)
+  if (since === undefined) return []
+  const isCodeGone = codeGone(since)
+  const goneBefore = removedTests(before.diff, true)
+  const found = await Promise.all(deletedTests(before.diff, since).map(async test => {
+    const held = async (name: string, ref?: string) => {
+      const lines = await grepLines($, root, test.isQuoted ? ["'", '"', '`'].map(q => `${q}${name}${q}`) : [name], !test.isQuoted, ref)
+      return lines && testsHeld({ ...test, name }, lines)
+    }
+    // Replaced before the prompt: the turn deleted it only when no replacement is left.
+    if ((await Promise.all((test.by ?? []).map(name => held(name)))).some(n => n !== 0)) return []
+    const now = await held(test.name)
+    // Another file may have a test of the same name: a moved test leaves as many as there were at the prompt.
+    const isGone = now === 0 || (now !== undefined && now < ((await held(test.name, before.head)) ?? 0) - goneBefore.filter(x => x.name === test.name && x.path !== test.path).length)
+    return isGone ? [{ test, isCodeGone: isCodeGone(test) }] : []
+  }))
+  const gone = found.flat()
+  const reviewed = gone.filter(x => x.isCodeGone && !turn.testEdits.has(inRoot(root, x.test.path))).map(x => x.test)
+  for (const path of new Set(reviewed.map(x => x.path))) await noteTestEdit($, turn, inRoot(root, path), weakening(reviewed.filter(x => x.path === path).flatMap(x => x.body).join('\n'), ''), turn.startedAt)
+  if (reviewed.length > 0) await noteTestRun($, turn)
+  return gone.filter(x => !x.isCodeGone).map(x => x.test)
+}
+
 // `sed -i` or a script edits code with no edit tool call, and without this the gate would not know code changed.
 // shortcut: the turn's start stands in for when it happened, so no check reads as stale; another session in the same folder counts too, and a new file the shell made is not seen; upgrade when false send-backs or misses show.
 // The files it changed join the turn's edited files, so Fable's material and the test targets name them, also beside edit tool calls.
 export async function noteShellEdit($: EngineInterface, turn: Turn) {
   if (turn.tools + turn.delegated === 0 || !turn.workAtStart) return
   const [before, now] = await Promise.all([turn.workAtStart, workState($, projectRoot(turn)).catch(() => undefined)])
+  turn.deleted = before && now ? await deletedNow($, turn, before, now).catch(() => []) : []
   if (!before || !isWorkChanged(before, now)) return
   const root = projectRoot(turn)
   const known = turn.edited.size
-  for (const path of changedFiles(before, now)) turn.edited.add(root === '/' ? `/${path}` : `${root}/${path}`)
+  for (const path of changedFiles(before, now)) turn.edited.add(inRoot(root, path))
   // Git shows an edit tool's files too: only the ones no tool call named are the shell's.
   turn.shell = (turn.shell ?? 0) + turn.edited.size - known
   if (turn.lastCodeEditAt !== undefined) return
@@ -81,7 +111,7 @@ export async function noteShellEdit($: EngineInterface, turn: Turn) {
 }
 
 const isTestEdited = (turn: Turn) => turn.testEdits.size > 0
-const projectRoot = (turn: Turn) => turn.root.replace(/\/+$/, '') || '/'
+export const projectRoot = (turn: Turn) => turn.root.replace(/\/+$/, '') || '/'
 
 // shortcut: a run in an edited test's package, or in a folder not known, counts, and one stands for all of them; upgrade when edits in two packages mislead.
 export async function noteTestRun($: EngineInterface, turn: Turn) {
@@ -136,6 +166,23 @@ export async function targetsOf($: EngineInterface, turn: Turn): Promise<Target[
   return [...byDir.values()]
 }
 
+export const openTaskLines = (list: readonly Task[]) => list.filter(k => k.status !== 'completed').map(k => `- ${k.status}: ${k.subject}`)
+
+export function checkLines(checked: readonly Check[], touched: Files): string[] {
+  const t = cfg.t
+  return checked.map(
+    c => `- ${c.kind}: ${c.result}${c.result !== 'running' && touched.editedAt > c.at ? ` (${t.stale})` : ''}${c.ran !== undefined ? ` · ${t.testsRan(c.ran, c.skipped ?? 0)}` : ''} · ${c.dir ? `${c.dir}: ` : ''}${c.command}`,
+  )
+}
+
+// What the record alone shows as left open; Fable has no part in it.
+export async function factGaps($: EngineInterface, turn: Turn, answer: string, planned: readonly Task[]): Promise<string[]> {
+  const [checked, list] = await Promise.all([read($, checks), read($, agents)])
+  const targets = await targetsOf($, turn)
+  const gaps = doneGaps(cfg.t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) })
+  return turn.deleted?.length ? [...gaps, deletedGap(cfg.t, turn.deleted)] : gaps
+}
+
 // The request, this turn's subagents and the observed checks are kept whole; the trail gives way.
 async function material($: EngineInterface, turn: Turn): Promise<string> {
   const t = cfg.t
@@ -143,13 +190,9 @@ async function material($: EngineInterface, turn: Turn): Promise<string> {
   const agentLines = list
     .filter(a => isLive(a) || a.startedAt >= turn.startedAt)
     .map(a => `- ${a.type}: ${a.status}${a.tests ? ` · ${a.tests} (${t.reported})` : ''} · ${a.task}`)
-  const checkLines = checked.map(
-    c => `- ${c.kind}: ${c.result}${c.result !== 'running' && touched.editedAt > c.at ? ` (${t.stale})` : ''}${c.ran !== undefined ? ` · ${t.testsRan(c.ran, c.skipped ?? 0)}` : ''} · ${c.dir ? `${c.dir}: ` : ''}${c.command}`,
-  )
   const request = turn.prompt.slice(0, REQUEST_ROOM)
   const changed = [...turn.edited].slice(-50).join('\n')
-  const openLines = planned.filter(k => k.status !== 'completed').map(k => `- ${k.status}: ${k.subject}`)
-  const evidence = t.evidence(agentLines.join('\n'), checkLines.join('\n'), openLines.join('\n'))
+  const evidence = t.evidence(agentLines.join('\n'), checkLines(checked, touched).join('\n'), openTaskLines(planned).join('\n'))
   const room = MATERIAL_ROOM - t.material(request, '', changed).length - evidence.length
   let lines = turn.trail
   while (lines.length > 0 && lines.join('\n').length > room) lines = lines.slice(1)
@@ -163,9 +206,7 @@ export type Found = { lines: string[]; fix?: string; judged: boolean; person?: P
 // `judged` is false when no gap was found and Fable did not look (off, busy, failed, budget used): no verdict, not a pass.
 export async function openGaps($: EngineInterface, turn: Turn, answer: string): Promise<Found> {
   const t = cfg.t
-  const [checked, planned, list] = await Promise.all([read($, checks), read($, tasks), read($, agents)])
-  const targets = await targetsOf($, turn)
-  const lines = doneGaps(t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) })
+  const lines = await factGaps($, turn, answer, await read($, tasks))
   // Fable was not due here, so nothing went unjudged: only a call that got no answer leaves `person` unset.
   if (lines.length > 0 || cfg.advisorMode !== 'all') return { lines, judged: true, person: 'none' }
   const v = await consult($, t.askDone, `${await material($, turn)}${answer ? `\n\n${t.finalAnswer}:\n${mask(answer.slice(-8000)).slice(-4000)}` : ''}`)
@@ -177,7 +218,7 @@ export async function openGaps($: EngineInterface, turn: Turn, answer: string): 
 export async function attentionFor($: EngineInterface, turn: Turn, found: Found): Promise<Attention> {
   const [review, st, checked] = await Promise.all([read($, testReview), read($, stats), read($, checks)])
   const editAt = turn.lastCodeEditAt
-  return attentionOf(cfg.t, { gaps: found.lines, isReviewDue: needsReview(review), isUnchecked: editAt !== undefined && !checked.some(c => c.result === 'ok' && c.at >= editAt), shell: turn.shell ?? 0, delegated: turn.delegated, hasGreenRun: turn.tests.some(r => r.result === 'ok'), edits: turn.edits, edited: [...turn.edited], streak: st.streak ?? 0, base: cfg.base, person: found.person, isCodeEdited: turn.lastCodeEditAt !== undefined })
+  return attentionOf(cfg.t, { gaps: found.lines.map(l => l.split('\n')[0]!), isReviewDue: needsReview(review), isUnchecked: editAt !== undefined && !checked.some(c => c.result === 'ok' && c.at >= editAt), shell: turn.shell ?? 0, delegated: turn.delegated, hasGreenRun: turn.tests.some(r => r.result === 'ok'), edits: turn.edits, edited: [...turn.edited], streak: st.streak ?? 0, base: cfg.base, person: found.person, isCodeEdited: turn.lastCodeEditAt !== undefined })
 }
 
 // This prompt's part of the self benchmark, recomputed at each main turn end and stop.

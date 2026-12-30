@@ -1,7 +1,7 @@
 import type { GapKind, Learned, MemFinding, SessionRecord, ToolTally } from '../types'
 import { benchOf, gapKinds, parseLines, textOf, upsertRow } from './bench'
 import type { Entry } from './bench'
-import { kilo, mask } from './format'
+import { errorHead, kilo, mask } from './format'
 import { BIG_RESULT_TOKENS, bump, estTokens, median, p90 } from './insights'
 import type { Insight } from './insights'
 import { LEARN } from './learn-strings'
@@ -23,7 +23,7 @@ export const HABIT_BIG = 4
 export const ENVELOPE_MARGIN = 1.25
 export const ENVELOPE_MIN_SAMPLES = 5
 export const ENVELOPE_MIN_CALLS = 10
-const GAP_KINDS: readonly GapKind[] = ['failed', 'stale', 'claim', 'todos', 'agent', 'fable', 'uncovered', 'empty', 'dropped']
+const GAP_KINDS: readonly GapKind[] = ['failed', 'stale', 'claim', 'todos', 'agent', 'fable', 'uncovered', 'empty', 'dropped', 'deleted']
 // Suggest a plan this far below where past sessions compacted; with no history, at this share of the window.
 export const CTX_MARGIN = 0.9
 export const CTX_FALLBACK = 0.7
@@ -45,20 +45,21 @@ export function shapeLearned(v: unknown): Learned {
 }
 
 export function newRecord(id: string, at: number): SessionRecord {
-  return { id, at, model: '', effort: '', peak: 0, window: 0, compactAt: [], turns: 0, tools: {}, mcp: {}, gaps: {}, errs: {} }
+  return { id, at, model: '', effort: '', peak: 0, window: 0, compactAt: [], turns: 0, tools: {}, mcp: {}, gaps: {}, errs: {}, errAt: {} }
 }
 
 // A rejected call says nothing about the tool.
 const REJECTED = /^The user doesn't want to proceed|tool use was rejected/i
 
 // Adds one call to a session record, in place: the record is the session's own working copy.
-export function tally(rec: SessionRecord, tool: string, isError: boolean, error: string, resultTokens: number) {
+export function tally(rec: SessionRecord, tool: string, isError: boolean, error: string, resultTokens: number, call?: string) {
   const t: ToolTally = (rec.tools[tool] ??= { calls: 0, errors: 0, big: 0 })
   t.calls += 1
   if (isError && !REJECTED.test(error.trim())) {
     t.errors += 1
-    t.lastErr = mask(error.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+    t.lastErr = lastErrOf(error)
     addErr(rec, error)
+    noteCause(rec, tool, error, call)
   }
   if (resultTokens >= BIG_RESULT_TOKENS) t.big += 1
 }
@@ -66,6 +67,17 @@ export function tally(rec: SessionRecord, tool: string, isError: boolean, error:
 function addErr(rec: SessionRecord, error: string) {
   const sig = errSig(error)
   if (sig) rec.errs = bump(rec.errs ?? {}, sig)
+}
+
+// Claude's own file tools fail for reasons that say nothing about the project.
+const RUNS_CODE = /^(Bash|PowerShell|mcp__.+)$/
+
+// The last call with a cause replaces an earlier one and moves to the end: what followed it is likeliest the fix.
+function noteCause(rec: SessionRecord, tool: string, error: string, call?: string) {
+  const cause = call && RUNS_CODE.test(tool) ? causeOf(error) : undefined
+  if (!cause || !call) return
+  const { [cause]: _, ...rest } = rec.errAt ?? {}
+  rec.errAt = { ...rest, [cause]: call }
 }
 
 export function addGaps(rec: SessionRecord, kinds: readonly GapKind[]) {
@@ -76,7 +88,12 @@ export function trimTools(rec: SessionRecord): SessionRecord {
   const entries = Object.entries(rec.tools)
   const errs = Object.entries(rec.errs ?? {})
   const out = entries.length <= KEEP_TOOLS ? rec : { ...rec, tools: Object.fromEntries(entries.sort((a, b) => b[1].calls - a[1].calls).slice(0, KEEP_TOOLS)) }
-  return errs.length <= KEEP_ERRS ? out : { ...out, errs: Object.fromEntries(errs.sort((a, b) => b[1] - a[1]).slice(0, KEEP_ERRS)) }
+  const errAt = Object.entries(rec.errAt ?? {})
+  return {
+    ...out,
+    ...(errs.length > KEEP_ERRS ? { errs: Object.fromEntries(errs.sort((a, b) => b[1] - a[1]).slice(0, KEEP_ERRS)) } : {}),
+    ...(errAt.length > KEEP_ERRS ? { errAt: Object.fromEntries(errAt.slice(-KEEP_ERRS)) } : {}),
+  }
 }
 
 // Puts a session's record in place of its earlier one, oldest first, the last KEEP_SESSIONS kept.
@@ -85,14 +102,75 @@ export function upsert(learned: Learned, rec: SessionRecord): Learned {
   return { ...learned, sessions, bench: upsertRow(learned.bench, rec) }
 }
 
+// Characters that show nothing or that a terminal acts on: they can carry text nobody sees, or split a secret past the mask.
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]/u
+// Colour codes and spaces at the ends of a line go, tabs become spaces.
+const plainLine = (line: string) => line.trim().replace(/^(?:\u001b\[[\d;]*m\s*)+|(?:\u001b\[[\d;]*m\s*)+$/g, '').trim().replace(/\t/g, ' ')
+
+// A quote that opens a value and does not close: the value may be a secret that goes on past the text there is.
+const OPEN_VALUE = /((?:^|[\s=:(,[{])(["']))(?:(?!\2).)+$/
+
+// What may be stored or drafted of an error, by line. None when any line hides characters, as what is left could be part of a secret.
+function errorLines(text: string): string[] {
+  const lines = errorHead(text).split('\n').map(plainLine)
+  if (lines.some(l => HIDDEN.test(l))) return []
+  // Twice: the mask stops a quoted value at a line end, so the second time the lines are joined by a character that cannot be in them.
+  const masked = mask(mask(lines.join('\n')).replaceAll('\n', '\v')).replace(OPEN_VALUE, '$1***')
+  // By line as well: a quote further down can seem to close the value.
+  return masked.split('\v').map(l => l.replace(OPEN_VALUE, '$1***')).filter(l => l)
+}
+
+function lastErrOf(text: string): string | undefined {
+  return mask(errorLines(text).join(' ').replace(/\s+/g, ' ')).slice(0, 120).trim() || undefined
+}
+
 // The first error line with paths, hex and numbers taken out, so one cause behind different calls reads as one key.
 export function errSig(text: string): string | undefined {
-  const [first = '', next] = mask(text).split('\n').map(l => l.trim()).filter(l => l)
+  const [first = '', next] = errorLines(text)
   // A failed shell command opens with `Exit code N` whatever the cause: its first output line tells the causes apart.
   const code = first.match(/^Exit code (\d+)$/)
-  const line = code ? next : first
+  // A markdown heading (`### Error` from Playwright MCP) names no cause either.
+  const line = code || /^#{1,6}\s/.test(first) ? next : first
   if (!line || REJECTED.test(line)) return undefined
-  return (code ? `exit ${code[1]}: ` : '') + line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
+  return (code ? `exit ${code[1]}: ` : '') + bare(line)
+}
+
+const bare = (line: string) => line.replace(/\/[^\s'"`():]+/g, '<path>').replace(/\b[0-9a-f]{6,}\b/gi, '#').replace(/\d+/g, '#').replace(/\s+/g, ' ').slice(0, 100)
+
+const SAYS_ERROR = /\b(?:\w*(?:error|exception)|err!|fatal|panic(?:ked)?|failed|failure|cannot|can't|could not|unable to|not found|no such|denied|refused|timed out|undefined|unknown|invalid|missing|unexpected)\b/i
+// Totals and a runner's closing lines fit any failure, so they name no cause.
+const NO_CAUSE = /\b(?:\d+|no) (?:errors?|failed|failures?|warnings?)\b|.*(?:Command failed with exit code|Test failed\.\s+See above|Lifecycle script).*/gi
+// A permission or a hook stopped the call: nothing ran.
+const NOT_RUN = /^(?:Permission for this|Permission to use |This command requires approval|<tool_use_error>|PreToolUse|Claude requested)/i
+// Only by how the text starts: a command's own output comes after its exit code, and an MCP server words its whole error itself.
+export const wasRefused = (tool: string, error: string) => !tool.startsWith('mcp__') && (/^The user doesn't want to proceed/.test(error.trim()) || NOT_RUN.test(error.trim()))
+// Node and Python print where an error came from, then mostly that source line, then the error.
+const SOURCE_AT = /^(?:File ".*", line \d+.*|\S+:\d+)$/
+const ERROR_NAME = /^[\w.]*(?:Error|Exception)\b/
+const MAX_CAUSE_LINE = 400
+const MIN_CAUSE_LETTERS = 12
+
+// The first output line that reads as an error, bared as `errSig` does. `errSig` takes the first line, which is often a step that passed.
+// shortcut: English error words only, and one line names the cause; add words when errors in other languages go unmatched.
+export function causeOf(text: string): string | undefined {
+  if (REJECTED.test(text.trim()) || NOT_RUN.test(text.trim())) return undefined
+  const lines = errorLines(text)
+  const isSource = (l: string, n: number) => SOURCE_AT.test(l) || (SOURCE_AT.test(lines[n - 1] ?? '') && !ERROR_NAME.test(l))
+  const saysError = (l: string) => l.length <= MAX_CAUSE_LINE && SAYS_ERROR.test(l.replace(NO_CAUSE, ''))
+  const line = lines.find((l, n) => saysError(l) && !isSource(l, n)) ?? lines.find(saysError)
+  const cause = line && bare(line)
+  // `Error: #` would match any other bare number.
+  return cause && cause.replace(/<path>|[^\p{L}]/gu, '').length >= MIN_CAUSE_LETTERS ? cause : undefined
+}
+
+// The newest earlier sessions that hit this cause, with the call to look for.
+export function metBefore(learned: Learned, id: string, cause: string): { id: string; at: number; call: string }[] {
+  return learned.sessions
+    .flatMap(s => {
+      const call = s.id === id ? undefined : s.errAt?.[cause]
+      return call ? [{ id: s.id, at: s.at, call }] : []
+    })
+    .sort((a, b) => b.at - a.at)
 }
 
 // One transcript file (`<id>.jsonl`) as a session record, for the backfill. Lines that do not parse are skipped.
@@ -129,8 +207,9 @@ export function parseTranscript(id: string, text: string | Entry[]): SessionReco
         const body = textOf(b.content)
         if (b.is_error && !REJECTED.test(body)) {
           t.errors += 1
-          t.lastErr = mask(body.replace(/\s+/g, ' ').trim()).slice(0, 120) || undefined
+          t.lastErr = lastErrOf(body)
           addErr(rec, body)
+          noteCause(rec, tool!, body, b.tool_use_id)
         }
         if (estTokens(body) >= BIG_RESULT_TOKENS) t.big += 1
       }
@@ -262,6 +341,11 @@ export function learnedItems(learned: Learned, live: Live): Insight[] {
     const rule = t.gateRule[kind === 'failed' || kind === 'stale' || kind === 'claim' || kind === 'uncovered' || kind === 'empty' || kind === 'dropped' ? 'check' : kind]
     const total = Math.max(n, learned.sessions.filter(s => s.bench?.mod).length)
     out.push({ key: `gate:${kind}`, score: 30, tag: t.tag.gate, color: 'yellow', text: t.gateHabit(what, n, total), prompt: t.promptGateRule(what, rule) })
+  }
+
+  if (learned.met) {
+    const { cause, call, path, at } = learned.met
+    out.push({ key: `met:${cause}`, score: 65, tag: t.tag.met, color: 'yellow', text: t.met(cause, new Date(at).toISOString().slice(0, 10)), prompt: t.promptMet(cause, call, path) })
   }
 
   // The error met in the most sessions; a CLAUDE.md note may save finding it again.

@@ -85,7 +85,7 @@ test('an 80-second finished turn excludes an hour of idle time and later results
 
 test('a retained older turn can play independently when the latest has no evidence', () => {
   const s = fixture()
-  s.trace = s.trace.slice(0, 4)
+  s.trace = s.trace.filter(c => c.id.startsWith('r3-'))
   s.gate = null
   s.checks = []
   assert.equal(canReplay(s), true)

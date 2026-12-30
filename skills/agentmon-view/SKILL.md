@@ -35,11 +35,11 @@ A view is a JSON file in `~/.claude/agentmon-live/views/<name>.json`. The name i
 - Sections show in the order listed. Built-in sections that are not listed come after them.
 - Any other id (`a-z0-9-`) is a custom section. It needs `label` and `blocks`.
 - Giving a built-in section `blocks` replaces what it shows.
-- Each panel once per view. When a section embeds a panel that a built-in section shows, hide that built-in section (`{ "id": "calls", "hidden": true }`): a panel drawn twice repeats its element ids, and links and the `/` search key go to the wrong copy. Built-in panels: `overview` has Instruments, Flow, Waterfall, TurnClock, Events, Running and Steps; `calls` has Calls and Insights; `verification` has Checks and Tasks; `agents` has Agents; `files` has Files; `log` has Log.
+- Each panel once per view. When a section embeds a panel that a built-in section shows, hide that built-in section (`{ "id": "calls", "hidden": true }`): a panel drawn twice repeats its element ids, and links and the `/` search key go to the wrong copy. Built-in panels: `overview` has Instruments, Flow, Destinations, Waterfall, TurnClock, Events, Running and Steps; `calls` has Calls and Insights; `verification` has Checks and Tasks; `agents` has Agents; `files` has Files; `log` has Log.
 
 ### Blocks
 
-- `{ "panel": "<name>" }`: one of the page's panels: `Instruments`, `Flow`, `Waterfall`, `TurnClock`, `Events`, `Running`, `Steps`, `Calls`, `Insights`, `Checks`, `Tasks`, `Agents`, `Files`, `Log`.
+- `{ "panel": "<name>" }`: one of the page's panels: `Instruments`, `Flow`, `Destinations`, `Waterfall`, `TurnClock`, `Events`, `Running`, `Steps`, `Calls`, `Insights`, `Checks`, `Tasks`, `Agents`, `Files`, `Log`.
 - `{ "type": "Row", "children": [...] }` side by side; `Column` stacked; `Card` with an optional `title` draws a box around its children.
 - `{ "type": "Text", "text": "..." }`.
 - `{ "type": "Stat", "label": "...", "value": "<pointer>", "format": "usd" | "count" | "dur" | "pct" | "time" }`. `count` of a list is its length; `dur` takes milliseconds; `time` takes a timestamp and adds the date when it is not today's. Over a list, add `"agg"` (`sum`, `avg`, `min`, `max`, `count`), `"field"` (the number in each row) and optionally `"where"`. `"foot"` is a line below the number. `"warnAt"` and `"badAt"` colour the number from those values on.

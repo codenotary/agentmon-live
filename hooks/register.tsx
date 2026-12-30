@@ -1,23 +1,26 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
-import type { Actor, Card, Check, CheckKind, Files, Insights, LogLine, Task, TurnTime } from '../types'
+import type { Actor, Card, Check, CheckKind, Destination, Files, Insights, LogLine, Task, TurnTime } from '../types'
 import { addNote } from './advisor'
 import { shellChanges } from './git'
 import { isDoc, parseTestRules, testCfg } from './gate'
+import { noteClash, noteEnd, noteStart } from './clash'
 import { book, newClock, snapshot } from './clock'
 import { EDIT_TOOLS } from './bench'
 import { attentionFor, benchPrompt, checkNow, MIN_TOOLS_FOR_DONE_CHECK, noteShellEdit, noteTestEdit, noteTestRun, noteWorkAtStart, openGaps, resetTurn } from './done'
 import { isTestPath, NOTHING, weakeningOf } from './testreview'
 import type { Found, Turn } from './done'
 import { debug, debugPath, openDebugLog, saveDebugLog } from './debuglog'
+import { destinationsOf } from './dest'
 import { FEEDBACK_TOOL, holdDraft, loadFeedback, registerFeedback } from './feedback'
 import { build, checkRelease, refreshBase, watchBase } from './release'
 import { category, clean, labelOf, tallies } from './label'
-import { errSig } from './learn'
+import { errSig, wasRefused } from './learn'
 import { benchCommand, isMemoryPath, learnCommand, memoryCommand, newPrompt, noteCall, noteCompact, noteGaps, queueMemoryCheck, saveTurn, startLearning } from './learning'
+import { handoffCommand } from './handoff'
 import { notify } from './notify'
-import { brief, describe, dirAfter, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
+import { brief, describe, dirAfter, errorHead, failLine, findChecks, gitSteps, hidesExit, kilo, mask, outcomeOf, shortPath, testCounts, testScope, testsOf, took, UNKNOWN_DIR } from './format'
 import { LANGUAGES } from './i18n'
 import type { Category } from './i18n'
 import { areaOf, bump, cacheLeftMs, cacheSeen, COLD_MIN_TOKENS, dur, estTokens, EXPIRING_SHARE, isCorrection, isNewTask, fileOf, pathOf, pushDuration, spendAlert, TTL_MS } from './insights'
@@ -47,8 +50,6 @@ const AGENT_PROMPT = 500
 const ANSWER_TEXT = 1500
 const NAME_TEXT = 60
 const TURN_PROMPT = 120
-// A failed call's output can be megabytes; what is kept of it is far shorter, so only its head is masked.
-const ERROR_HEAD = 8000
 const view = atom({ plugin: 'agentmon-live', key: 'view' } as const, INIT.view)
 const active = atom({ plugin: 'agentmon-live', key: 'active' } as const, INIT.active)
 const checks = atom({ plugin: 'agentmon-live', key: 'checks' } as const, INIT.checks)
@@ -75,6 +76,15 @@ let reconciledAt = 0
 let isBaseWatched = false
 // How often the redraw loop asks the engine which agents still run.
 const RECONCILE_MS = 5000
+
+// The map can do without a call's destinations; the call cannot wait on or fail over them.
+function safeDestinations(tool: string, call: object): Destination[] {
+  try {
+    return destinationsOf(tool, call)
+  } catch {
+    return []
+  }
+}
 
 // A new run replaces its check: the pass before it stays known until this one ends.
 function greenOf(all: readonly Check[], kind: Check['kind']): { greenAt?: number } {
@@ -122,7 +132,7 @@ async function judgeTurn($: EngineInterface, turn: Turn, answer: string) {
   if (cfg.advisorMode === 'off' || !listening((await read($, advisor)).isOn)) return undefined
   await noteShellEdit($, turn)
   // A background agent from an earlier turn does not hold every later turn's gate.
-  if (!(turn.tools >= MIN_TOOLS_FOR_DONE_CHECK || turn.edited.size > 0 || turn.delegated > 0 || turn.lastCodeEditAt !== undefined) || (await read($, agents)).some(a => a.status === 'running' && a.startedAt >= turn.startedAt)) return undefined
+  if (!(turn.tools >= MIN_TOOLS_FOR_DONE_CHECK || turn.edited.size > 0 || turn.delegated > 0 || turn.lastCodeEditAt !== undefined || (turn.deleted?.length ?? 0) > 0) || (await read($, agents)).some(a => a.status === 'running' && a.startedAt >= turn.startedAt)) return undefined
   return openGaps($, turn, answer)
 }
 
@@ -135,6 +145,8 @@ async function recordGate($: EngineInterface, turn: Turn, found: Found, ref: str
     await addLog($, { who: t.gateLog.who, what: ref, result: ok ? t.gateLog.passed : isSent ? t.gateLog.sent : t.gateLog.open })
     // A turn sent back goes on by itself; only one that ends needs the person.
     if (!isSent) void notify($, `${t.gateLog.who}: ${ok ? t.gateLog.passed : t.gateLog.open} ${ref}`).catch(() => undefined)
+    // Gaps found after a skipped Stop reach Claude only through `f`: say so before the next prompt.
+    if (!ok && !stop) $.ui.toast(t.gateNoStopToast)
   }
   void debug($, 'gate', { mode: cfg.advisorMode, gaps: found.lines.length, sent: isSent, judged: found.judged, stopHook, stop })
   // A turn's last events are saved now, not 10 seconds later: the session may end right after its stop.
@@ -399,7 +411,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'agentmon',
       description: t.commandDescription,
-      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|review|learn|memory|debug]`,
+      argumentHint: `[${t.argAdvisor}|${t.argCheck}|${t.argClear}|${VIEWS.join('|')}|details|steps [memory|hooks|…]|open|review|handoff|learn|memory|debug]`,
     })
     cwd = e.cwd
     turn.root = cwd
@@ -480,7 +492,7 @@ export const register: Register = on => {
   // Plan-window readings, kept for their pace; a new `resetsAt` is a new window.
   on('session.end', async ($, e, next) => {
     const r = await next(e)
-    await stopWeb($, e.sessionId).catch(() => undefined)
+    await Promise.all([stopWeb($, e.sessionId), noteEnd($, e.sessionId)].map(p => p.catch(() => undefined)))
     cfg.feedbackDraft = undefined
     // After `/clear` no session.start follows, and a closed pane's button must come back.
     $.ui.invalidate('ui.render')
@@ -527,6 +539,7 @@ export const register: Register = on => {
     if (arg === 'learn' || arg.startsWith('learn ')) return { text: await learnCommand($, arg.slice(5).trim()) }
     if (arg === 'memory') return { text: await memoryCommand($) }
     if (arg === 'bench') return { text: await benchCommand($) }
+    if (arg === 'handoff') return { text: await handoffCommand($, turn, isTurnLive ? undefined : lastAnswer) }
     if (arg === 'debug') return { text: t.debugLog(debugPath()) }
     // Details from the prompt, so a script reaches it without focusing the pane.
     if (arg === 'details') {
@@ -628,7 +641,7 @@ export const register: Register = on => {
       noteWorkAtStart($, turn)
       blockAt = undefined
       isPassed = false
-      newPrompt()
+      await newPrompt($)
       effortByCall.clear()
       askedCalls.clear()
       const turnAt = turn.startedAt
@@ -746,6 +759,7 @@ export const register: Register = on => {
     const name = labelOf(e.tool, e, t)
     // Only when it says something, and something else: a record without a label shows `what`.
     const label = name && name !== what ? { label: name } : {}
+    const dest = safeDestinations(e.tool, e)
     const callId = e.tool_use_id ?? `call-${++callCount}`
     const [list, m, startedAt] = await Promise.all([read($, agents), read($, main), $.clock.now()])
     const caller = e.agentId === undefined ? undefined : list.find(a => a.id === e.agentId)
@@ -793,7 +807,7 @@ export const register: Register = on => {
       update($, stats, v => ({ ...v, calls: (v.calls ?? 0) + 1 })),
       id !== undefined && update($, agents, all => all.map(a => (a.id === id ? { ...a, tools: a.tools + 1, others: (a.others ?? 0) + (cat === 'read' || cat === 'search' ? 0 : 1), files: agentFiles, lastAt: startedAt } : a))),
       tab && update($, calls, all => trimCalls([...all, { id: callId, at: startedAt, who, view: tab, what, ...label, result: 'running', ...(id === undefined ? {} : { agentId: id }) }])),
-      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(path ? { files: traceFiles([path], cwd) } : {}), ...(scopes.length > 0 ? { test: { result: 'running' as const } } : {}) }].slice(-KEEP_TRACE)),
+      update($, trace, all => [...all, { id: callId, at: startedAt, who, tool: e.tool, what: what.slice(0, TRACE_TEXT), ...label, ...(isMemoryPath(pathOf(e) ?? '') ? { isMemory: true } : {}), ...(id === undefined ? {} : { agentId: id }), ...(to === undefined ? {} : { to }), ...(dest.length ? { dest } : {}), ...(path ? { files: traceFiles([path], cwd) } : {}), ...(scopes.length > 0 ? { test: { result: 'running' as const } } : {}) }].slice(-KEEP_TRACE)),
       found.length > 0 &&
         update($, checks, all => [
           ...all.filter(c => !found.some(f => f.kind === c.kind)),
@@ -839,8 +853,8 @@ export const register: Register = on => {
     $.clock.after(0, async () => {
       const failed = r.deny !== undefined || r.isError
       const text = String(r.text ?? '')
-      const head = mask(text.slice(0, ERROR_HEAD))
-      const error = failed ? (r.deny === undefined ? head : mask(String(r.deny).slice(0, ERROR_HEAD))).slice(0, 2000) : undefined
+      const head = mask(errorHead(text))
+      const error = failed ? (r.deny === undefined ? head : mask(errorHead(String(r.deny)))).slice(0, 2000) : undefined
       const at = await $.clock.now()
       const output = String(r.text ?? (r.result as { stdout?: string } | undefined)?.stdout ?? '')
       // A denied or aborted run says nothing about the code; a failed one with one kind of check failed at it; past a pipe the output decides.
@@ -885,6 +899,7 @@ export const register: Register = on => {
         }
         if (weakened && touched === testFile) await noteTestEdit($, turn, touched, weakened, at)
       }
+      if (touched && cat === 'edit') void noteClash($, touched, at).catch(() => undefined)
       if (sameTurn && r.deny === undefined && scopes.length > 0) await noteTestRun($, turn)
       // Project docs only: not memory files, files outside the project, or .txt (requirements.txt, CMakeLists.txt).
       if (touched && cat === 'read' && isDoc(touched) && !/\.txt$/i.test(touched) && !isMemoryPath(touched) && relPath(touched, cwd) !== undefined && e.agentId === undefined && sameTurn) turn.docs.add(touched)
@@ -896,7 +911,7 @@ export const register: Register = on => {
       const callKey = `${e.tool} ${brief(e)}`.trim().slice(0, 80)
       const sig = r.isError && r.deny === undefined ? errSig(head) : undefined
       const resultTokens = e.agentId === undefined && !failed ? estTokens(text) : 0
-      if (r.deny === undefined) await noteCall($, e.tool, Boolean(r.isError), head, r.isError ? 0 : estTokens(text))
+      if (r.deny === undefined) await noteCall($, e.tool, Boolean(r.isError), head, r.isError ? 0 : estTokens(text), e.tool_use_id)
       if (touched && cat === 'edit' && isMemoryPath(touched)) queueMemoryCheck($)
       const isSettingsEdit = Boolean(touched) && cat === 'edit' && /\/settings(\.local)?\.json$/.test(String(touched))
       if (isSettingsEdit) {
@@ -927,7 +942,7 @@ export const register: Register = on => {
         update($, lastCall, () => ({ tool: e.tool, what, ...label, who, model, at })),
         update($, flow, all => [...all, ...tallies(e.tool, cat).map(c => ({ cat: c, at }))].slice(-300)),
         tab && update($, calls, all => all.map(c => (c.id === callId ? { ...c, result: failed ? t.failed : 'ok', error } : c))),
-        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}), ...(gitDone.length > 0 ? { git: gitDone } : {}) } : c))),
+        update($, trace, all => all.map(c => (c.id === callId ? { ...c, ms: at - startedAt, ...(failed ? { isFailed: true, error: error?.slice(0, TRACE_TEXT) } : {}), ...(r.deny === undefined ? {} : { isDenied: true }), ...(error && wasRefused(e.tool, error) ? { dest: undefined } : {}), ...(c.test ? { test: { result: resultOf('test'), ...(counts ? { ran: counts.ran } : {}) } } : {}), ...(gitDone.length > 0 ? { git: gitDone } : {}) } : c))),
         found.length > 0 && update($, checks, all => all.map(c => (isMine(c) ? { ...c, result: isBackground ? ('running' as const) : resultOf(c.kind), ...(c.kind === 'test' && counts ? counts : {}) } : c))),
         !failed && e.agentId === undefined && trackTasks($, e, r.result),
         !failed && sized && recordSize($, sized),
@@ -1201,6 +1216,7 @@ export const register: Register = on => {
     if (what) await addLog($, { who: t.mainSession, what, result: '' })
     // `/clear` and a resume inside the process bring another session with no session.start: the last one's turn, answer and record must not go on as this one's.
     const id = await $.session.id().catch(() => undefined)
+    if (id !== undefined) void noteStart($, id).catch(() => undefined)
     if (sessionId !== undefined && id !== undefined && id !== sessionId) {
       sessionId = id
       resetCostAlert()

@@ -39,6 +39,13 @@ export function git(dir, args) {
   })
 }
 
+// The same list as in `hooks/git.ts`, held equal by a test: settings of a repo that name no program git could run.
+const PLAIN_CONFIG = /^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|hookspath|quotepath|worktree)|remote\..+\.(url|pushurl|fetch|push|tagopt|prune|gh-resolved)|(branch|user)\..+|lfs\.(repositoryformatversion|.+\.(access|locksverify))|submodule\..+\.(url|active)|(commit|tag)\.gpgsign|gc\.auto|notes\.rewriteref|(pull|rebase|push|init)\.\w+)$/i
+async function isPlainRepo(dir) {
+  const out = await git(dir, ['config', '--local', '--list', '--name-only', '-z'])
+  return out !== undefined && out.split('\0').every(key => !key || PLAIN_CONFIG.test(key))
+}
+
 // One project however many worktrees: the id comes from the common git folder, so it names no path.
 export async function repoOf(cwd) {
   const out = await git(cwd, ['rev-parse', '--show-toplevel', '--git-common-dir'])
@@ -131,11 +138,11 @@ export function parseActivity(text) {
 }
 
 // The project's PRs as GitHub lists them, through the person's own `gh` login; none where `gh` is missing, not logged in, or AGENTMON_REVIEW_GITHUB is off.
-export function readGithub(url, root) {
+export function readGithub(url) {
   const slug = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(url ?? '')?.[1]
   if (!slug || process.env.AGENTMON_REVIEW_GITHUB === 'off') return Promise.resolve(undefined)
   return new Promise(done => {
-    execFile('gh', ['pr', 'list', '-R', slug, '--state', 'all', '--limit', String(KEEP_PRS), '--json', 'number,title,state,headRefName,createdAt,mergedAt,closedAt,reviewDecision'], { cwd: root, encoding: 'utf8', timeout: GH_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (e, out) => {
+    execFile('gh', ['pr', 'list', '-R', slug, '--state', 'all', '--limit', String(KEEP_PRS), '--json', 'number,title,state,headRefName,createdAt,mergedAt,closedAt,reviewDecision'], { encoding: 'utf8', timeout: GH_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1' } }, (e, out) => {
       if (e) return done(undefined)
       try {
         done(parsePrs(JSON.parse(out)))
@@ -168,10 +175,10 @@ export function parsePrs(list) {
 // GitHub answers for ten minutes per project, failures included, so a page that reloads asks it seldom.
 export function makeGithub(now = () => Date.now()) {
   const cache = new Map()
-  return (index, root) => {
+  return index => {
     const had = cache.get(index.repo.id)
     if (had && now() - had.at < GITHUB_MS) return had.prs
-    const prs = readGithub(index.repo.url, root)
+    const prs = readGithub(index.repo.url)
     cache.set(index.repo.id, { at: now(), prs })
     return prs
   }
@@ -249,6 +256,7 @@ async function offLineTags(root, tags, onLine) {
 
 // The index of one project, kept while its branch stays on the same commit and its tags stay the same.
 export async function readIndex(repo, cache = new Map()) {
+  if (!(await isPlainRepo(repo.root))) return undefined
   const [at, tags] = await Promise.all([refOf(repo.root), tagsOf(repo.root)])
   if (!at) return undefined
   const key = `${at.sha} ${tags.map(t => `${t.name}=${t.commit}`).join(',')}`

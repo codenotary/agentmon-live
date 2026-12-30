@@ -112,7 +112,7 @@ function headline(f: FleetData, p: Page): string {
   return kind === 'working' ? fill(p.allHeadWorking, { n: f.counts.active }) : p.allHeadIdle
 }
 
-// Every session on one page: a flow map on the left, a few large figures and the sessions on the right. A click picks a session, a double click opens it.
+// Every session on one page: a flow map on the left, a few large figures and the sessions on the right. A click on the map opens a session; in the list it picks one, and a double click opens it.
 export function Fleet({ p, lang }: { p: Page; lang: string }) {
   const sessions = useStore(st => st.sessions)
   const silent = useStore(st => st.silent)
@@ -199,7 +199,7 @@ export function Fleet({ p, lang }: { p: Page; lang: string }) {
         <Clock lang={lang} resetsAt={f.quotaResetsAt} p={p} />
       </header>
       <div className="fleet-grid">
-        <FleetFlow fleet={f} routes={routes} p={p} kindText={kindText} lookText={lookText} picked={shown?.id} isStill={isDown} onPick={setPicked} onOpen={openSession} />
+        <FleetFlow fleet={f} routes={routes} p={p} kindText={kindText} lookText={lookText} picked={shown?.id} isStill={isDown} onOpen={openSession} />
         <div className="flex min-w-0 flex-col gap-7">
           <div className="fleet-stats">
             <div>

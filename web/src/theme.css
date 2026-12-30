@@ -229,6 +229,25 @@ button.wf-row:hover { background: var(--surface-2); }
 .flow-call:hover, .flow-call:focus-visible { background: var(--surface); }
 .flow-count { font: 400 8px var(--font-mono); fill: var(--surface); pointer-events: none; }
 .flow-arc { stroke-width: 1.5; stroke-opacity: .6; stroke-dasharray: 1; animation: arc-in .3s ease-out; transition: stroke-opacity .15s; }
+.dest-node { position: absolute; top: 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 12px; text-align: left; }
+.dest-node[data-bad] { border-color: color-mix(in srgb, var(--bad) 60%, var(--line)); }
+.dest-node[data-live] { border-color: var(--signal); }
+.dest-call { cursor: pointer; transition: transform .45s cubic-bezier(.2, .8, .2, 1), color .45s; animation: dest-in .45s ease-out; }
+.dest-call[data-first], .dest-call[data-live], .dest-call:hover { color: var(--ink); }
+.dest-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; transition: d .45s cubic-bezier(.2, .8, .2, 1); }
+.dest-line[data-bad] { stroke: var(--bad); }
+.dest-line[data-live] { stroke: var(--signal); }
+/* Hidden unless it flies: with reduced motion neither the point nor the flash shows. */
+.dest-dot { position: absolute; top: 0; left: 0; width: 8px; height: 8px; border-radius: 50%; opacity: 0; pointer-events: none; background: var(--good); box-shadow: 0 0 10px 2px var(--good); animation: dest-fly .9s ease-in-out both; }
+.dest-dot[data-bad] { background: var(--bad); box-shadow: 0 0 10px 2px var(--bad); }
+.dest-dot[data-live] { background: var(--signal); box-shadow: 0 0 10px 2px var(--signal); animation-duration: 1.2s; animation-iteration-count: infinite; }
+.dest-land { position: absolute; inset: -1px; border-radius: 8px; opacity: 0; pointer-events: none; background: color-mix(in srgb, var(--good) 18%, transparent); box-shadow: 0 0 0 1px var(--good), 0 0 18px 1px var(--good); animation: dest-land 1.4s ease-out; }
+.dest-land[data-bad] { background: color-mix(in srgb, var(--bad) 18%, transparent); box-shadow: 0 0 0 1px var(--bad), 0 0 18px 1px var(--bad); }
+@keyframes dest-in { from { opacity: 0; translate: 0 -18px; } }
+@keyframes dest-fly { 0% { offset-distance: 0%; opacity: 0; } 12%, 88% { opacity: 1; } 100% { offset-distance: 100%; opacity: 0; } }
+@keyframes dest-land { from { opacity: 1; } to { opacity: 0; } }
+.dest-pick { cursor: pointer; transition: background-color .15s; }
+.dest-pick:hover, .dest-pick[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
 .flow-arc.hot { stroke-opacity: 1; }
 /* A message, not a start or a hand-back: dashed, in units of the path's length of 1. */
 .flow-msg { stroke-dasharray: .03 .02; }

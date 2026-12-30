@@ -383,9 +383,9 @@ test("a chat's text is masked as the pane's, with the patterns of hooks/format.t
   const lines = file => {
     const src = readFileSync(join(HERE, file), 'utf8').split('\n')
     const start = src.findIndex(l => /^export function mask\(/.test(l))
-    return [...src.filter(l => /^const (?:SECRET_NAME|PREFIXED_SECRET|URL_CREDENTIALS|URL_TOKEN|SECRET_SHAPE|FLAG_SECRET|BARE_BEARER|PRIVATE_KEY) = \//.test(l)), ...src.slice(start + 1, src.indexOf('}', start))]
+    return [...src.filter(l => /^const (?:SECRET_NAME|PREFIXED_SECRET|URL_CREDENTIALS|URL_TOKEN|SECRET_SHAPE|FLAG_SECRET|BARE_BEARER|PRIVATE_KEY|NESTED_NAME|ESCAPED_QUOTE|LONG_QUOTED|ESCAPED_VALUE) = \//.test(l)), ...src.slice(start + 1, src.indexOf('}', start))]
   }
-  assert.equal(lines('../../server/kiro.mjs').length, 17)
+  assert.equal(lines('../../server/kiro.mjs').length, 25)
   assert.deepEqual(lines('../../server/kiro.mjs'), lines('../../hooks/format.ts'))
   // Fake values, joined here so the source holds nothing a secret scanner takes for a key.
   const bearer = ['Bea', 'rer abc123', 'def456ghi789'].join('')

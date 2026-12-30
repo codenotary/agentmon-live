@@ -14,6 +14,7 @@ import { Replay } from './panels/Replay.tsx'
 import { Review } from './panels/Review.tsx'
 import { Fleet } from './panels/Fleet.tsx'
 import { Calls } from './panels/Calls.tsx'
+import { Destinations } from './panels/Destinations.tsx'
 import { Events } from './panels/Events.tsx'
 import { Instruments } from './panels/Instruments.tsx'
 import { Log } from './panels/Log.tsx'
@@ -86,6 +87,7 @@ const Part = memo(function Part({ view, blocks, s, l, p, events, trend }: { view
         <>
           <Instruments s={s} p={p} trend={trend} />
           <Flow s={s} l={l} />
+          <Destinations s={s} l={l} />
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] xl:items-start">
             <div className="flex min-w-0 flex-col gap-4"><Waterfall s={s} l={l} /><TurnClock s={s} l={l} /></div>
             <div className="flex min-w-0 flex-col gap-4 max-xl:order-first">

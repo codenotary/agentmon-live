@@ -2,6 +2,8 @@ import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
 import { claimOf } from '../hooks/gate'
+import { LANGUAGES } from '../hooks/i18n'
+import { CODE_GONE, JS_DELETED, part, PY_DELETED } from './fixtures/deleted-tests'
 import { FILE, LEGITIMATE, WEAKENED } from './fixtures/weakened-tests'
 import { settingsWith, withOptions } from './options-helper'
 
@@ -21,14 +23,17 @@ const STOP = { stop_hook_active: false, last_assistant_message: 'All done.' } as
 const USAGE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
 // The engine answers every test needs; copied from agentmon.test.tsx. A command containing `fail` fails; `outputs` is what a command prints, `denied` the commands the person denies.
-// An output list answers the command's calls in turn.
-function engine(on: On, outputs: Record<string, string | string[]> = {}, denied: string[] = []) {
+// An output list answers the command's calls in turn; `toasts` gathers the toasts shown.
+function engine(on: On, outputs: Record<string, string | string[]> = {}, denied: string[] = [], toasts: string[] = []) {
   on('command.register', () => ({ value: { command: 'agentmon' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 1000000, tokens: 1000, percent: 1 }, rateLimits: [] } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(String(e.text))
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   on('classic.Stop', () => ({}))
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
@@ -483,15 +488,16 @@ test('a declared target is expected with no test run, and a full one takes no fi
   expect(await attempt($, clock, 'm3', [API], ['cd packages/api && npx vitest run'])).toBe(undefined)
 })
 
-// Git answers with `states` in turn: one work tree state per `workState` call, `HEAD` the head.
-function workTree(on: On, states: { head?: string; diff: string }[]) {
+// Git answers with `states` in turn: one work tree state per `workState` call, `HEAD` the head. `other` is asked first.
+function workTree(on: On, states: { head?: string; diff: string }[], other: (args: string) => { exitCode?: number; stdout?: string } | undefined = () => undefined) {
   let call = -1
   on('process.run', (_, e) => {
     const args = e.argv.join(' ')
     if (args.includes('rev-parse HEAD')) call += 1
     const state = states[Math.min(call, states.length - 1)]!
-    const stdout = args.includes('rev-parse HEAD') ? (state.head ?? 'c1') : args.includes(' diff HEAD ') ? state.diff : ''
-    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const own = other(args)
+    const stdout = own ? (own.stdout ?? '') : args.includes('config --local') ? 'core.bare\0' : args.includes('rev-parse HEAD') ? (state.head ?? 'c1') : args.includes(' diff HEAD ') ? state.diff : ''
+    return { value: { exitCode: own?.exitCode ?? 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
 }
 
@@ -1234,7 +1240,8 @@ test('a subagent an earlier turn started does not bring Fable to a later turn th
 test('a Stop another mod passes on past this one still gets a verdict in the pane, never a send-back', async ($, on) => {
   const clock = mock.clock(on)
   const prompts: string[] = []
-  engine(on)
+  const toasts: string[] = []
+  engine(on, {}, [], toasts)
   fable(on, prompts)
   await start($)
   await $.tool.call({ tool: 'Edit', file_path: '/repo/src/parser.ts', old_string: 'a', new_string: 'b' })
@@ -1247,6 +1254,8 @@ test('a Stop another mod passes on past this one still gets a verdict in the pan
   expect(await ui.find({ type: 'Text', text: /^ {2}- test failed: npm test -- fail$/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /^↩ sent back to Claude:$/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /another mod skipped the Stop hook/ })).toBeTruthy()
+  // Gaps nobody sent back get a toast, so they are seen before the next prompt.
+  expect(toasts.filter(x => x.includes('Press f')).length).toBe(1)
   await ui.unmount()
 })
 
@@ -1329,3 +1338,162 @@ for (const [env, model] of [[{ ANTHROPIC_SMALL_FAST_MODEL: 'gw-small', ANTHROPIC
     expect(models).toEqual([model])
   })
 }
+
+const DELETED = `${LANGUAGES.en!.gapDeleted(1, 'p.test.ts "rejects an empty input"')}\n    (${LANGUAGES.en!.gapDeletedData})\n    - expect(() => parse('')).toThrow('empty')`
+const grepSays = (exitCode: number, stdout = '') => (args: string) => (args.includes(' grep ') ? { exitCode, stdout } : undefined)
+
+test('a test deleted through the shell goes back once, with its name and lines', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_DELETED }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i '3,5d' src/p.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(`- ${DELETED}`)
+  expect((await $.classic.Stop({ ...STOP, stop_hook_active: true })).block).toBeUndefined()
+})
+
+test("an edit tool's deletion goes back too", async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_DELETED }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: '/src/p.test.ts', old_string: "expect(() => parse('')).toThrow('empty')", new_string: '' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(DELETED)
+})
+
+test('a moved test, or a git that cannot say, sends nothing back', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  let grep = (args: string) => (args.includes(` grep `) ? (args.includes(`-e 'rejects an empty input' `) ? { stdout: "it('rejects an empty input', () => {\n" } : { exitCode: 1 }) : undefined) as ReturnType<ReturnType<typeof grepSays>>
+  workTree(on, [{ diff: '' }, { diff: JS_DELETED }], args => grep(args))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'mv' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+  grep = grepSays(128)
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test('a deleted test goes back though another file has one of the same name', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  const line = "it('rejects an empty input', () => {\n"
+  workTree(on, [{ diff: '' }, { diff: JS_DELETED }], args => (args.includes(' grep ') ? { stdout: args.includes(' c1 -- ') ? line + line : line } : undefined))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i '3,5d' src/p.test.ts" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(DELETED)
+})
+
+const LINE = "it('rejects an empty input', () => {\n"
+const REPLACED = part('src/p.test.ts', ["-  it('rejects an empty input', () => {", "-    expect(() => parse('')).toThrow('empty')", "+  it('refuses empty', () => {", "+    expect(() => parse('')).toThrow()", '   })'])
+const GONE_ELSEWHERE = part('src/q.test.ts', ["-it('rejects an empty input', () => {", '-  expect(q(1)).toBe(2)', '-})', " it('z', () => {"])
+const isAtCommit = (args: string) => args.includes(' c1 -- ')
+for (const [name, before, grep, isSent] of [
+  ['replaced before the prompt goes back once its replacement went too', REPLACED, () => ({ exitCode: 1 }), true],
+  ['replaced before the prompt stays quiet while its replacement stands', REPLACED, (args: string) => (args.includes('refuses empty') ? { stdout: "it('refuses empty', () => {\n" } : { exitCode: 1 }), false],
+  ['replaced before the prompt stays quiet when git cannot say whether its replacement stands', REPLACED, (args: string) => ({ exitCode: args.includes('refuses empty') ? 128 : 1 }), false],
+  ['moved stays quiet when one of the same name went before the prompt', GONE_ELSEWHERE, (args: string) => ({ stdout: isAtCommit(args) ? LINE + LINE : LINE }), false],
+  ['whose name turns up stays quiet when git cannot read the commit', '', (args: string) => (isAtCommit(args) ? { exitCode: 128 } : { stdout: LINE }), false],
+] as const) {
+  test(`a test ${name}`, async ($, on) => {
+    const clock = mock.clock(on)
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ diff: before }, { diff: JS_DELETED + (before === GONE_ELSEWHERE ? before : '') }], args => (args.includes(' grep ') ? grep(args) : undefined))
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: "sed -i '3,5d' src/p.test.ts" })
+    await clock.settle()
+    const { block } = await $.classic.Stop({ ...STOP })
+    if (isSent) expect(block).toContain(DELETED)
+    else expect(block).toBeUndefined()
+  })
+}
+
+for (const [move, isSent] of [['commit: drop', true], ['pull: Fast-forward', false]] as const) {
+  test(`a test gone with "${move}" ${isSent ? 'goes back' : "is not the turn's"}`, async ($, on) => {
+    const clock = mock.clock(on)
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ head: 'c1', diff: '' }, { head: 'c2', diff: '' }], args =>
+      args.includes(' log -g ') ? { stdout: `c2 ${move}\nc1 commit: before\n` } : args.includes(' diff c1 ') ? { stdout: JS_DELETED } : grepSays(1)(args))
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'git rm -q src/p.test.ts && git commit -qm drop' })
+    await clock.settle()
+    const { block } = await $.classic.Stop({ ...STOP })
+    if (isSent) expect(block).toContain(DELETED)
+    else expect(block).toBeUndefined()
+  })
+}
+
+test('a test already deleted at the prompt does not go back', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  workTree(on, [{ diff: JS_DELETED }, { diff: `${JS_DELETED}diff --git a/src/a.ts b/src/a.ts\n+x\n` }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'npm run gen' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test('when the code went too, it is a review item, not a send-back', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  fable(on, [])
+  workTree(on, [{ diff: '' }, { diff: CODE_GONE }], grepSays(1))
+  await start($)
+  await clock.advance(1000)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+  await $.classic.Stop({ ...STOP })
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: /p\.test\.ts: assertions removed: 1/ })).toBeTruthy()
+})
+
+test('a deleted test left open shows once in the pane and does not reach the next prompt', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: JS_DELETED }], grepSays(1))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'rm src/p.test.ts' })
+  await clock.settle()
+  await $.classic.Stop({ ...STOP })
+  await $.classic.Stop({ ...STOP, stop_hook_active: true })
+  const line = DELETED.split('\n')[0]!
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: `  - ${line}` })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: `    ${line}` })).toBeUndefined()
+  await ui.unmount()
+  await $.turn.start({ text: 'Thanks', turnId: 'm2' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test('a name that only a Makefile still holds does not hide the deletion', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: PY_DELETED }], grepSays(0, 'test: test_b\n'))
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'sed' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain('test_x.py "test_b"')
+})
+
+test('git failing on the deleted tests keeps the other gaps', async ($, on) => {
+  const clock = mock.clock(on)
+  engine(on)
+  workTree(on, [{ head: 'c1', diff: '' }, { head: 'c2', diff: '' }], args => {
+    if (args.includes(' log -g ')) throw new Error('timeout')
+    return undefined
+  })
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: '/src/parser.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'npm test -- fail' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain('test failed: npm test -- fail')
+})

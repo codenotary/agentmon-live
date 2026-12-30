@@ -4,7 +4,7 @@ import type { ContextMcpTool, EngineInterface } from 'claude-code'
 import type { Bench, BenchRow, Learned, PromptBench, SessionRecord } from '../types'
 import { addPrompt, benchReport, emptyBench, gapKinds, KEEP_BENCH, upsertRow } from './bench'
 import { debug } from './debuglog'
-import { addGaps, KEEP_SESSIONS, lt, newRecord, parseTranscript, serverOf, shapeLearned, storeKey, tally, totals, upsert, isFlaky, errorShare, trimTools } from './learn'
+import { addGaps, causeOf, KEEP_SESSIONS, lt, metBefore, newRecord, parseTranscript, serverOf, shapeLearned, storeKey, tally, totals, upsert, isFlaky, errorShare, trimTools } from './learn'
 import { memRules, refsOf } from './memcheck'
 import type { MemFile } from './memcheck'
 import { keysOf, oldestOfOthers, rowKey, sameId, sessKey, toDrop } from './records'
@@ -177,17 +177,35 @@ export async function startLearning($: EngineInterface, dir: string) {
 }
 
 // Every tool call, main loop and subagents; a known-flaky tool gets one toast the first time this session.
-export async function noteCall($: EngineInterface, tool: string, isError: boolean, error: string, resultTokens: number) {
+export async function noteCall($: EngineInterface, tool: string, isError: boolean, error: string, resultTokens: number, call?: string) {
   if (!rec || !cfg.learning) return
-  tally(rec, tool, isError, error, resultTokens)
+  tally(rec, tool, isError, error, resultTokens, call)
+  if (isError && call) await findMet($, rec, error, call).catch(() => undefined)
   if (warned.has(tool)) return
   warned.add(tool)
   const t = totals(await read($, learned)).tools[tool]
   if (t && isFlaky(t)) $.ui.toast(lt().flakyToast(tool, Math.round(errorShare(t) * 100)))
 }
 
-export function newPrompt() {
+// An error an earlier session hit too, while that session's transcript is still there to read.
+async function findMet($: EngineInterface, r: SessionRecord, error: string, call: string) {
+  const cause = causeOf(error)
+  // `tally` kept this call only when its tool runs code.
+  if (!cause || r.errAt?.[cause] !== call) return
+  const before = metBefore(await read($, learned), r.id, cause)
+  if (before.length === 0) return
+  const { conf } = await configDir($)
+  for (const s of before) {
+    const path = `${conf}/projects/${slug(cwd)}/${s.id}.jsonl`
+    if (!(await $.fs.exists(path))) continue
+    await update($, learned, l => ({ ...l, met: { cause, call: s.call, path, at: s.at } }))
+    return
+  }
+}
+
+export async function newPrompt($: EngineInterface) {
   base = rec?.bench
+  if ((await read($, learned)).met) await update($, learned, l => ({ ...l, met: undefined }))
 }
 
 export function notePrompt(p: PromptBench) {
@@ -227,12 +245,24 @@ export async function saveTurn($: EngineInterface, u: { tokens?: number; window?
     }
     r.mcp = mcp
   }
+  // `session.compact` may never arrive (a mod outermost skips it); the transcript holds every compaction.
+  const logged = await compactsOf($, r.id)
+  if (logged) r.compactAt = logged
   const copy = structuredClone(r)
   await queue(async () => {
     await putSession($, copy)
   })
   await update($, learned, l => ({ ...upsert(l, copy), current: copy.id }))
   void writeWork($, (await read($, learned)).bench).catch(() => undefined)
+}
+
+// shortcut: needs `grep` on the PATH, so on Windows only the live event counts; read the file in parts if that matters there.
+async function compactsOf($: EngineInterface, id: string): Promise<number[] | undefined> {
+  const { conf } = await configDir($)
+  const r = await $.process.run(['grep', '-F', '"compact_boundary"', `${conf}/projects/${slug(cwd)}/${id}.jsonl`]).catch(() => undefined)
+  // Exit 1 is no match: no compaction yet. Anything else (no file, no grep) leaves the live count.
+  if (r?.exitCode === 1) return []
+  return r?.exitCode === 0 ? parseTranscript(id, r.stdout).compactAt : undefined
 }
 
 // `/agentmon learn [dir]`: past transcripts of this project, or of `dir`, into the store.
@@ -259,7 +289,7 @@ export async function learnCommand($: EngineInterface, arg: string): Promise<str
   for (const e of entries) {
     const id = e.name.slice(0, -'.jsonl'.length)
     const old = have.get(id)
-    if (id === rec.id || (old && old.gaps && old.errs) || (!old && rows.has(id))) continue
+    if (id === rec.id || (old && old.gaps && old.errs && old.errAt) || (!old && rows.has(id))) continue
     const path = `${dir}/${e.name}`
     // shortcut: a transcript over the 4 MiB read cap is learned from its last 4 MiB only; read it in parts if early turns matter.
     const text = await $.fs.read(path).catch(async () => {
@@ -269,7 +299,7 @@ export async function learnCommand($: EngineInterface, arg: string): Promise<str
     if (text === undefined) skipped++
     else if (old) {
       const p = parseTranscript(id, text)
-      filled.push({ ...old, gaps: old.gaps ?? p.gaps, errs: old.errs ?? p.errs ?? {} })
+      filled.push({ ...old, gaps: old.gaps ?? p.gaps, errs: old.errs ?? p.errs ?? {}, errAt: old.errAt ?? p.errAt ?? {} })
     }
     else {
       const r = parseTranscript(id, text)
@@ -312,6 +342,27 @@ export function queueMemoryCheck($: EngineInterface) {
   })
 }
 
+// A ref whose top folder is missing under `root` belongs elsewhere: another repository, or a URL route (`/api/config`).
+async function lookup($: EngineInterface, root: string, ref: string): Promise<'found' | 'missing' | 'elsewhere'> {
+  const cut = ref.indexOf('/', 1)
+  if (cut > 0 && !(await $.fs.exists(root + ref.slice(0, cut)).catch(() => true))) return 'elsewhere'
+  return (await $.fs.exists(root + ref).catch(() => true)) ? 'found' : 'missing'
+}
+
+// The git repositories right under `dir`, each with its top-level names, so a ref is looked up only where its top folder is.
+async function childRepos($: EngineInterface, dir: string): Promise<{ root: string; tops: Set<string> }[]> {
+  const dirs = (await $.fs.list(dir).catch(() => [])).filter(e => e.kind === 'dir')
+  const repos = await Promise.all(dirs.map(async e => {
+    const path = `${dir}/${e.name}`
+    if (!(await $.fs.exists(`${path}/.git`).catch(() => false))) return undefined
+    return { root: `${path}/`, tops: new Set((await $.fs.list(path).catch(() => [])).map(x => x.name)) }
+  }))
+  return repos.filter(r => r !== undefined)
+}
+
+// shortcut: read once per session folder, so a repository cloned during the session is not seen; read again on a change if that matters.
+let repoCache: { dir: string; repos: { root: string; tops: Set<string> }[] } | undefined
+
 // The memory and instruction files the session loads, plus the project's auto-memory folder.
 let lastMem: string | undefined
 
@@ -328,13 +379,16 @@ async function checkMemory($: EngineInterface) {
   }
   const missing = new Map<string, string>()
   const refs = [...refsOf(files, home, [memDir, cwd])]
+  // In a workspace root that holds several repositories, a relative ref may name a file in any of them.
+  if (repoCache?.dir !== cwd) repoCache = { dir: cwd, repos: await childRepos($, cwd) }
+  const { repos } = repoCache
   // All lookups at once: the cap is per file, so a big folder names thousands of paths.
   const gone = await Promise.all(refs.map(async ([ref]) => {
-    // A relative ref is read from the project; one whose top folder is missing there belongs to another repository.
-    const root = ref.startsWith('/') ? '' : `${cwd}/`
-    // A ref whose top folder is missing (`/api/config`) is a URL route, not a path.
-    if (!(await $.fs.exists(root + ref.slice(0, ref.indexOf('/', 1))).catch(() => true))) return false
-    return !(await $.fs.exists(root + ref).catch(() => true))
+    if (ref.startsWith('/')) return (await lookup($, '', ref)) === 'missing'
+    const rel = ref.replace(/^(\.\/)+/, '')
+    const top = rel.slice(0, rel.indexOf('/'))
+    const looks = await Promise.all([`${cwd}/`, ...repos.filter(r => r.tops.has(top)).map(r => r.root)].map(root => lookup($, root, rel)))
+    return looks.includes('missing') && !looks.includes('found')
   }))
   // In the files' order, so the same findings compare equal from run to run.
   refs.forEach(([ref, file], i) => { if (gone[i]) missing.set(ref, file) })

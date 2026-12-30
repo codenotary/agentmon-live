@@ -19,7 +19,7 @@
 [![All sessions: a map of six sessions with points running to the tools they use, calls a minute, who needs you, where the work goes and each session's cost](docs/web/fleet.gif)](#all-sessions)
 
 - **All sessions** is the first thing the web view shows: every running session on a live map, the ones waiting for you in amber, failing calls in coral, each session's cost running like a meter, and sound if you want it.
-- **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
+- **Done gate** sends Claude Code back when checks fail, results predate the last edit, no tests ran, or a test was deleted while its code stayed.
 - **Replay** plays back a turn as a short scene: the files Claude opened, the commands it ran, the subagents it started and the test result.
 - **Review** turns your Git history into a project story, a month or the whole year as **2026 Wrapped**. Choose **Share image** to save a summary without costs.
 
@@ -170,13 +170,17 @@ On another machine, forward the port under the same number and open the same add
 ## Why you want it
 
 - **See it happen.** Every agent, tool call and handoff, live in your browser, in the [agent flow](#overview). A shell command sent to the background stays listed as running until it ends.
+- **See where commands go.** A live map of the databases, SSH hosts, clusters and services the session's commands name, in [Destinations](#overview).
 - **Don't run out.** Cost, context and quota limits at a glance, and when `/clear` or `/compact` would save you money, how long the prompt cache still holds, and what the next prompt costs with it and without it. With `cacheAlert` on, a large idle session tells you shortly before its cache expires. Focus warns when your 5-hour or weekly limit fills faster than it resets, with the time left until it is full, and when the session's cost passes the amount you set (`costAlert`).
 - **Know when to step in.** It raises a waiting approval, a stuck subagent or a failure loop. Press `i` and it drafts the follow-up question for you.
+- **Go on in a fresh session.** `/agentmon handoff` copies your last request, the files edited, the last checks and what is open. Paste it after `/clear`.
+- **Run sessions side by side.** When two open sessions edit the same file, AgentMon says so, and drafts the check that both changes are still there.
 - **Keep keys off GitHub.** Clicked "don't ask again" on a `curl` with your API token? It now sits in plain text in `.claude/settings.local.json`. AgentMon says so, in red when git would commit the file.
 - **Leave the desk.** Set `notifyUrl` to a Slack webhook or an [ntfy](https://ntfy.sh) topic and your phone tells you when a call waits for approval or the turn has ended.
 - **Trust "done".** Claude says all tests pass? AgentMon checks, and sends it back if they don't. It reads the test, lint, typecheck and build commands of npm, pnpm, yarn, bun, Go, Cargo, pytest, Maven, .NET, make, Bazel, Bazelisk, Swift and Gradle, with Android tasks such as `./gradlew :app:testDebugUnitTest`. It also recognizes RSpec, PHPUnit and Elixir’s `mix test`.
+- **Keep your tests.** A run also goes green when the failing test is gone. When Claude deletes a test but the code it tested is still there, AgentMon sends it back once, with the test's name and lines: restore it, or say why it had to go. It sees edits, `rm`, `sed -i` and a commit in the same turn, in JS/TS, Python, Go and Rust projects under git. A test that moved or was renamed is normally left alone; the [guide](docs/guide.md) lists the exceptions.
 - **Know what to read.** Each finished turn gets an attention score from 0 to 100 with its reasons, such as code edited with no passing check after it, weakened tests, or a choice that should be yours. Below 30 is calm, from 60 the turn needs you. It only informs: it never holds up a stop.
-- **It learns your project.** It remembers flaky tools and recurring errors across sessions, and spots drift in your CLAUDE.md.
+- **It learns your project.** It remembers flaky tools and recurring errors across sessions, points Claude to the earlier session that hit the same error, and spots drift in your CLAUDE.md.
 - **Show it.** `Ctrl+K`, then **Save a session card**: a picture of the session's numbers and the done gate's result, ready to post.
 - **Measure it.** `/agentmon bench` compares your sessions with and without AgentMon.
 
@@ -201,6 +205,10 @@ Context, quotas, cache hits, cost and turns measured against their limits or you
 The agent flow shows who started whom, when each subagent handed back, the messages agents sent each other, and where a call failed. Dashed lanes are still running; dotted verticals are check runs, such as tests. Drag the strip on top to pick a time, or press 1, 5 or 15 min, and the waterfall below follows it.
 
 ![Agent flow: the main session starts six subagents, one reports failing tests, and two still run](docs/web/flow.png)
+
+**Destinations** shows which command goes to which system: databases, SSH hosts, network devices, clusters, web hosts, git remotes and MCP servers. The newest commands roll past on the left while the systems keep their places on the right. A point runs along the line while a command runs, and the system lights up green when it worked, red when it failed. Click a system for its calls, and the arrow to fold the map. AgentMon reads the names from the command text of the last 500 calls. A command that does not say where it connects, such as `psql "$DATABASE_URL"`, shows as *unknown*, and connections made inside a script such as `./deploy.sh` do not show. The map appears with the first destination, for Claude Code sessions only. The [guide](docs/guide.md#web-view) has the details.
+
+![Destinations: six commands, each with a line to its system: an SSH host in use now, a cluster where the command failed, a web host, a database, and one database marked unknown](docs/web/destinations.png)
 
 The waterfall shows every call in that time, nested under the agent that made it. A call goes by a short name, such as the description Claude gave a shell command or a file's last two path parts; the raw command is in the tooltip and the call's details. Beside it are what needs you, with buttons for failures, waiting, context and memory, what runs now and the turn step by step, and below it where each turn's time went.
 
@@ -240,7 +248,7 @@ One searchable stream of your prompts, Claude's answers, tool calls and subagent
 
 ### All sessions
 
-**All sessions** is the page the web view opens on: every running session on one live page, for a second screen. On the left a map: the kinds of tool at the edge, each session a ring in its state's colour, and glowing points running from each session to the tools it uses, coral where calls fail. On the right: calls a minute with a busy, normal or quiet chip and its line, how many sessions need you with theirs, a bar of where the work went in the last 10 minutes (shell, edits, reading, subagents, web, MCP), and the sessions with a live dot, their state and their cost running like a meter. Pick one for what it does now. A line along the bottom names who needs you, then the newest events. Turn on sound to hear it: a note for each call, pitched by its kind of tool, a knock when one fails, a chime when a session waits for you, and a hum that grows with the calls a minute. Double-click a session, or pick it first in the session list, to open its own page; with reduced motion set, the map holds still.
+**All sessions** is the page the web view opens on: every running session on one live page, for a second screen. On the left a map: the kinds of tool at the edge, each session a ring in its state's colour, and glowing points running from each session to the tools it uses, coral where calls fail. On the right: calls a minute with a busy, normal or quiet chip and its line, how many sessions need you with theirs, a bar of where the work went in the last 10 minutes (shell, edits, reading, subagents, web, MCP), and the sessions with a live dot, their state and their cost running like a meter. Pick one for what it does now. A line along the bottom names who needs you, then the newest events. Turn on sound to hear it: a note for each call, pitched by its kind of tool, a knock when one fails, a chime when a session waits for you, and a hum that grows with the calls a minute. Click a session on the map to open its own page; with reduced motion set, the map holds still.
 
 ### Your own views
 
@@ -254,7 +262,8 @@ Ask Claude for a view of your own: "make a cost view, hide the log, orange accen
 
 ## Cost and privacy
 
-- **Your session stays on your machine.** The web view listens on `127.0.0.1` only, the last state of the five most recent sessions is kept in `~/.claude/agentmon-live/history/` for your account alone, and what AgentMon learns is kept in Claude Code's local plugin store. Secrets are masked before they are shown.
+- **Your session stays on your machine.** The web view listens on `127.0.0.1` only, the last state of the five most recent sessions is kept in `~/.claude/agentmon-live/history/` for your account alone, and what AgentMon learns is kept in Claude Code's local plugin store. To warn about two sessions on one file, `~/.claude/agentmon-live/edits/` holds hashed file paths, session ids and times, no names or content. Secrets are masked before they are shown.
+- **A prepared repo can't use AgentMon to run a program.** A repo's own git config can name programs that git starts. Before AgentMon runs a git command that could start one, it checks that config, and skips the command when it finds a setting it does not know to be harmless. The [guide](docs/guide.md#base-branch) says what is missing in such a repo.
 - **The web view is yours alone.** On Linux and macOS the server asks the system which account a browser runs as and lets only yours in: you open the address and type nothing, also through an SSH port forward. On Windows AgentMon opens the page with a one-time code (`o` or `/agentmon open`), and the browser keeps its pass until the server stops. Sessions and server prove to each other that they belong to your account, with a secret that never leaves `~/.claude/agentmon-live/web.token` (with the Kiro Crew app, the app's data folder, hidden from Kiro Crew's sandbox). `webToken: off` turns all of this off; see the [guide](docs/guide.md#web-view) for the limits.
 - **Kiro Crew chats are read, not changed.** The server reads Kiro Crew's log files under `~/.kiro/crew/` and sends nothing to Kiro Crew. Only Kiro Crew's own page may frame the web view, and only while Kiro Crew runs.
 - **One optional model call.** Before Claude stops, Fable, a second model, may check that every part of your request got an answer and that nothing you did not ask for got built: a small call with about 12,000 characters of session text, at most 30 per session by default. Set `advisorMode` to `gate` for no model calls at all.
@@ -364,7 +373,7 @@ AgentMon checks the agent's work; most tools around Claude Code report on it. Th
 
 | Tool | What it is for | What AgentMon adds |
 | --- | --- | --- |
-| Claude Code's own [`/goal`](https://code.claude.com/docs/en/goal) | Keeps Claude working until a model agrees your condition is met, judged from the conversation alone | A check of the facts behind the claim on every turn, with no condition to write: stale test results, test runs that selected no tests, weakened tests |
+| Claude Code's own [`/goal`](https://code.claude.com/docs/en/goal) | Keeps Claude working until a model agrees your condition is met, judged from the conversation alone | A check of the facts behind the claim on every turn, with no condition to write: stale test results, test runs that selected no tests, deleted or weakened tests |
 | [claude-hud](https://github.com/jarrodwatts/claude-hud) | Context use, rate limits, active tools, running agents and todos in the status line under the input | The done gate, the attention score, a browser view and learning across sessions |
 | [ccusage](https://github.com/ccusage/ccusage) | Token and cost reports from local data, per day, week, month, session and 5-hour block, for several agent CLIs, and a status line | What the agent does while it spends: its calls, files and checks, and whether "done" holds |
 | [ccstatusline](https://github.com/sirmalloc/ccstatusline) | Status lines you build from widgets, such as model, git, tokens and 5-hour and weekly usage | The work itself, call by call, and a check of it |
