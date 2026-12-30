@@ -1339,7 +1339,7 @@ for (const [env, model] of [[{ ANTHROPIC_SMALL_FAST_MODEL: 'gw-small', ANTHROPIC
   })
 }
 
-const DELETED = `${LANGUAGES.en!.gapDeleted(1, 'p.test.ts "rejects an empty input"')}\n    - expect(() => parse('')).toThrow('empty')`
+const DELETED = `${LANGUAGES.en!.gapDeleted(1, 'p.test.ts "rejects an empty input"')}\n    (${LANGUAGES.en!.gapDeletedData})\n    - expect(() => parse('')).toThrow('empty')`
 const grepSays = (exitCode: number, stdout = '') => (args: string) => (args.includes(' grep ') ? { exitCode, stdout } : undefined)
 
 test('a test deleted through the shell goes back once, with its name and lines', async ($, on) => {

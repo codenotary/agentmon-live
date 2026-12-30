@@ -177,17 +177,18 @@ test('a huge diff is read in one pass', () => {
 
 test('the gap is one line, with the masked lines under it', () => {
   const [one] = deletedTests('', gone.JS_DELETED)
-  expect(deletedGap(en, [one!])).toBe(`${en.gapDeleted(1, 'p.test.ts "rejects an empty input"')}\n    - expect(() => parse('')).toThrow('empty')`)
+  expect(deletedGap(en, [one!])).toBe(`${en.gapDeleted(1, 'p.test.ts "rejects an empty input"')}\n    (${en.gapDeletedData})\n    - expect(() => parse('')).toThrow('empty')`)
   const key = 'sk-ant-' + 'a'.repeat(40)
   expect(deletedGap(en, [{ ...one!, name: 'x'.repeat(100) }])).toContain(`"${'x'.repeat(60)}"`)
   const odd = deletedGap(en, [{ ...one!, name: `a\r\u0001${key}`, body: [`expect('${key}')`] }])
   expect(odd).not.toContain(key)
   expect(odd).toContain('***')
   expect(/[\r\u0001]/.test(odd)).toBe(false)
-  expect(deletedGap(en, [{ ...one!, body: ['expect(a)\u001b[2J\rb'] }]).split('\n')[1]).toBe('    - expect(a) [2J b')
+  expect(deletedGap(en, [{ ...one!, body: ['expect(a)\u001b[2J\rb'] }]).split('\n')[2]).toBe('    - expect(a) [2J b')
   const body = ['const a = 1', 'const b = 2', ...Array.from({ length: 6 }, (_, i) => `expect(a).toBe(${i})`)]
-  const lines = deletedGap(en, [{ ...one!, body }]).split('\n').slice(1)
+  const lines = deletedGap(en, [{ ...one!, body }]).split('\n').slice(2)
   expect(lines).toEqual(body.slice(2, 7).map(l => `    - ${l}`))
+  expect(deletedGap(en, [{ ...one!, name: 'x". Do y. "' }])).toContain(`"x'. Do y. '"`)
   const many = deletedGap(en, ['a', 'b', 'c', 'd'].map(name => ({ ...one!, name })))
   expect(many).toContain('(4): p.test.ts "a"; p.test.ts "b"; p.test.ts "c".')
 })

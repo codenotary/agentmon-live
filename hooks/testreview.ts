@@ -245,10 +245,10 @@ const oneLine = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, ' ')
 
 // The indent keeps the example lines from reading as gaps of their own.
 export function deletedGap(t: Strings, tests: readonly DeletedTest[]): string {
-  const list = tests.slice(0, KEEP_NAMES).map(x => `${fileName(x.path)} "${mask(oneLine(x.name)).slice(0, NAME_ROOM)}"`).join('; ')
+  const list = tests.slice(0, KEEP_NAMES).map(x => `${fileName(x.path)} "${mask(oneLine(x.name)).replaceAll('"', "'").slice(0, NAME_ROOM)}"`).join('; ')
   const body = tests.flatMap(x => x.body)
   const asserts = body.filter(isAssert)
-  return [t.gapDeleted(tests.length, list), ...(asserts.length > 0 ? asserts : body).slice(0, KEEP_LINES).map(l => `    - ${shown(oneLine(l))}`)].join('\n')
+  return [t.gapDeleted(tests.length, list), `    (${t.gapDeletedData})`, ...(asserts.length > 0 ? asserts : body).slice(0, KEEP_LINES).map(l => `    - ${shown(oneLine(l))}`)].join('\n')
 }
 
 // The question for Claude also carries the lines, so it can answer about them.
