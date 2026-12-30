@@ -18,11 +18,5 @@
     "git",
     "advisor",
     "i18n"
-  ],
-  "network": {
-    "hosts": [
-      "api.github.com",
-      "feedback.codenotary.com"
-    ]
-  }
+  ]
 }
