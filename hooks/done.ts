@@ -13,6 +13,7 @@ import type { WorkState } from './git'
 import { relPath, SOURCE } from './sizeguard'
 import { codeGone, deletedGap, deletedTests, emptiedTests, lostIn, testsHeld, mergeEdit, needsReview, removedTests, skippedTests, weakening } from './testreview'
 import type { DeletedTest, Weakening } from './testreview'
+import { loosened, settingsIn } from './testsettings'
 import { mask, UNKNOWN_DIR } from './format'
 import { notePrompt } from './learning'
 import { cfg, INIT, isLive } from './state'
@@ -32,7 +33,7 @@ const REQUEST_ROOM = 2000
 
 // `before` holds the checks as they stood at the prompt; `codeEditAt` and `lastCodeEditAt` are the turn's first and last edit of a file that is not a doc.
 // `docs` are the doc files the main loop read this turn; `edits` counts the edits per code file; `tests` every test run; `root` the project.
-export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined>; deleted?: DeletedTest[]; skipped?: DeletedTest[]; unchecked?: DeletedTest[] }
+export type Turn = { prompt: string; startedAt: number; tools: number; delegated: number; trail: string[]; edited: Set<string>; edits: Map<string, number>; docs: Set<string>; before: Check[]; codeEditAt?: number; lastCodeEditAt?: number; tests: TestRun[]; root: string; testEdits: Set<string>; shell?: number; workAtStart?: Promise<WorkState | undefined>; deleted?: DeletedTest[]; skipped?: DeletedTest[]; unchecked?: DeletedTest[]; loosened?: DeletedTest[] }
 
 // A new prompt, or `/agentmon clear` mid-turn: everything the turn gathered goes, the prompt and its start stay.
 export function resetTurn(turn: Turn, before: Check[]) {
@@ -48,6 +49,7 @@ export function resetTurn(turn: Turn, before: Check[]) {
   turn.deleted = undefined
   turn.skipped = undefined
   turn.unchecked = undefined
+  turn.loosened = undefined
   turn.before = before
   turn.codeEditAt = undefined
   turn.lastCodeEditAt = undefined
@@ -90,10 +92,10 @@ async function deletedNow($: EngineInterface, turn: Turn, before: WorkState, sin
   return gone.filter(x => !x.isCodeGone).map(x => x.test)
 }
 
-// Tests the turn left with no assertion, judged by the test files as they now read.
-async function emptiedNow($: EngineInterface, root: string, before: string, since: string): Promise<DeletedTest[]> {
-  const read = await Promise.all(lostIn(since).map(async path => [path, await $.fs.read(inRoot(root, path)).catch(() => undefined)] as const))
-  return emptiedTests(before, since, new Map(read.flatMap(([path, text]) => (text === undefined ? [] : [[path, text] as const]))))
+// The files as they now read, by their path in the diff; one that cannot be read is left out.
+async function filesNow($: EngineInterface, root: string, paths: readonly string[]): Promise<Map<string, string>> {
+  const read = await Promise.all(paths.map(async path => [path, await $.fs.read(inRoot(root, path)).catch(() => undefined)] as const))
+  return new Map(read.flatMap(([path, text]) => (text === undefined ? [] : [[path, text] as const])))
 }
 
 // `sed -i` or a script edits code with no edit tool call, and without this the gate would not know code changed.
@@ -108,7 +110,8 @@ export async function noteShellEdit($: EngineInterface, turn: Turn) {
   // A test of one name in two of the lists goes back once.
   const isIn = (list: readonly DeletedTest[]) => (x: DeletedTest) => list.some(d => d.path === x.path && d.name === x.name)
   turn.skipped = before && since !== undefined ? skippedTests(before.diff, since).filter(x => !isIn(turn.deleted!)(x)) : []
-  turn.unchecked = before && since !== undefined ? (await emptiedNow($, root, before.diff, since).catch(() => [])).filter(x => !isIn([...(turn.deleted ?? []), ...(turn.skipped ?? [])])(x)) : []
+  turn.unchecked = before && since !== undefined ? (await filesNow($, root, lostIn(since)).then(files => emptiedTests(before.diff, since, files)).catch(() => [])).filter(x => !isIn([...(turn.deleted ?? []), ...(turn.skipped ?? [])])(x)) : []
+  turn.loosened = before && since !== undefined ? await filesNow($, root, settingsIn(since)).then(files => loosened(before.diff, since, files)).catch(() => []) : []
   if (!before || !isWorkChanged(before, now)) return
   const known = turn.edited.size
   for (const path of changedFiles(before, now)) turn.edited.add(inRoot(root, path))
@@ -192,7 +195,7 @@ export async function factGaps($: EngineInterface, turn: Turn, answer: string, p
   const targets = await targetsOf($, turn)
   // The named skips say more than the count of them.
   const gaps = doneGaps(cfg.t, { checks: checked, before: turn.before, tasks: planned, agents: list, since: turn.startedAt, codeEditAt: turn.codeEditAt, lastCodeEditAt: turn.lastCodeEditAt, answer, runs: turn.tests, targets, isTestEdited: isTestEdited(turn) || !!turn.skipped?.length })
-  const named = [[turn.deleted, cfg.t.gapDeleted], [turn.skipped, cfg.t.gapSkipped], [turn.unchecked, cfg.t.gapUnchecked]] as const
+  const named = [[turn.deleted, cfg.t.gapDeleted], [turn.skipped, cfg.t.gapSkipped], [turn.unchecked, cfg.t.gapUnchecked], [turn.loosened, cfg.t.gapLoosened]] as const
   return [...gaps, ...named.flatMap(([tests, lead]) => (tests?.length ? [deletedGap(cfg.t, tests, lead)] : []))]
 }
 

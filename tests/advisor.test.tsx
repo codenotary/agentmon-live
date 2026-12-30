@@ -4,6 +4,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { claimOf } from '../hooks/gate'
 import { LANGUAGES } from '../hooks/i18n'
 import { CODE_GONE, JS_DELETED, part, PY_DELETED } from './fixtures/deleted-tests'
+import { LOOSENED } from './fixtures/loosened-settings'
 import { JS_SKIP, JS_SKIP_DELETE_NEW } from './fixtures/skipped-tests'
 import { FILE, LEGITIMATE, WEAKENED } from './fixtures/weakened-tests'
 import { settingsWith, withOptions } from './options-helper'
@@ -1729,3 +1730,137 @@ test('two tests of one name, one deleted and one left with no assertion, go back
   expect(block).toContain(LANGUAGES.en!.gapDeleted(1, 'p.test.ts "a"'))
   expect(block).toContain(LANGUAGES.en!.gapUnchecked(1, 'p.test.ts "b"'))
 })
+
+const LOOSE = `${LANGUAGES.en!.gapLoosened(1, 'package.json "|| true"')}\n    (${LANGUAGES.en!.gapDeletedData})\n    - "test": "jest",  →  "test": "jest || true",`
+const looseCase = (name: string) => LOOSENED.find(c => c.name === name)!
+
+test('a test setting loosened through the shell goes back once, with the line before and after', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = looseCase('PKG_OR_TRUE')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: "sed -i 's/\"jest\"/\"jest || true\"/' package.json" })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(`- ${LOOSE}`)
+  expect((await $.classic.Stop({ ...STOP, stop_hook_active: true })).block).toBeUndefined()
+  await $.turn.start({ text: 'Thanks', turnId: 'm2' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+})
+
+test("an edit tool's loosened setting goes back too", async ($, on) => {
+  const clock = mock.clock(on)
+  const c = looseCase('PKG_OR_TRUE')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: '/package.json', old_string: '"test": "jest"', new_string: '"test": "jest || true"' })
+  await clock.settle()
+  expect((await $.classic.Stop({ ...STOP })).block).toContain(LOOSE)
+})
+
+for (const [name, why] of [['PKG_SPLIT', 'split in two'], ['BEFORE_PROMPT', 'loosened before the prompt'], ['STALE', 'whose file changed since the diff'], ['CI_IGNORE_OWN_STEP', 'that leaves out a suite with a step of its own'], ['CI_JOB_MOVED', 'moved to another file']] as const) {
+  test(`a test setting ${why} sends nothing back`, async ($, on) => {
+    const clock = mock.clock(on)
+    const c = looseCase(name)
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ diff: c.before }, { diff: c.since }])
+    filesOf(on, c.files)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+    await clock.settle()
+    expect((await $.classic.Stop({ ...STOP })).block).toBeUndefined()
+  })
+}
+
+test('a settings file that cannot be read sends nothing back, and does not hide another one', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = looseCase('PKG_OR_TRUE')
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since.replaceAll('package.json', 'api/package.json') + c.since }])
+  on('fs.read', (_, e, next) => {
+    if (e.path === '/api/package.json') throw new Error('EACCES')
+    return e.path === '/package.json' ? { value: c.files['package.json']! } : next(e)
+  })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+  expect(block).toContain(LOOSE)
+  expect(block).not.toContain('api/')
+})
+
+for (const [move, isSent] of [['commit: wip', true], ['pull: Fast-forward', false], ['checkout: moving from a to b', false], ['reset: moving to HEAD~1', false]] as const) {
+  test(`a setting loosened with "${move}" ${isSent ? 'goes back' : "is not the turn's"}`, async ($, on) => {
+    const clock = mock.clock(on)
+    const c = looseCase('COMMIT_IN_TURN')
+    engine(on)
+    fable(on, [])
+    workTree(on, [{ head: 'c1', diff: '' }, { head: 'c2', diff: '' }], args =>
+      args.includes(' log -g ') ? { stdout: `c2 ${move}\nc1 commit: before\n` } : args.includes(' diff c1 ') ? { stdout: c.since } : undefined)
+    filesOf(on, c.files)
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'git commit -qam wip' })
+    await clock.settle()
+    const { block } = await $.classic.Stop({ ...STOP })
+    if (isSent) expect(block).toContain(LOOSE)
+    else expect(block).toBeUndefined()
+  })
+}
+
+test('a loosened setting and the count of tests it took out both go back', async ($, on) => {
+  const clock = mock.clock(on)
+  const c = looseCase('PKG_IGNORE')
+  engine(on, { 'npm test': ['Tests:       40 passed, 40 total', 'Tests:       30 passed, 30 total'] })
+  workTree(on, [{ diff: '' }, { diff: c.since }])
+  filesOf(on, c.files)
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.advance(1000)
+  await $.tool.call({ tool: 'Edit', file_path: '/repo/src/parser.ts', old_string: 'a', new_string: 'b' })
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.advance(1000)
+  await $.tool.call({ tool: 'Bash', command: 'npm test' })
+  await clock.settle()
+  const { block } = await $.classic.Stop({ ...STOP })
+  expect(block).toContain(LANGUAGES.en!.gapLoosened(1, 'package.json "--testPathIgnorePatterns=legacy"'))
+  expect(block).toContain('ran 30 tests')
+})
+
+test('a loosened setting and a test left with no assertion in one turn both go back', async ($, on) => {
+  const clock = mock.clock(on)
+  const [c, e] = [looseCase('PKG_OR_TRUE'), emptiedCase('JS_SED')]
+  engine(on)
+  workTree(on, [{ diff: '' }, { diff: c.since + e.since }])
+  filesOf(on, { ...c.files, ...e.files })
+  await start($)
+  await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+  await clock.settle()
+  const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+  expect(block).toContain(LOOSE)
+  expect(block).toContain(UNCHECKED)
+})
+
+for (const [how, value] of [['read', undefined], ['judged', 5 as never]] as const) {
+  test(`a settings file that cannot be ${how} leaves the other gaps standing`, async ($, on) => {
+    const clock = mock.clock(on)
+    const [c, e] = [looseCase('PKG_OR_TRUE'), emptiedCase('JS_SED')]
+    engine(on)
+    workTree(on, [{ diff: '' }, { diff: c.since + e.since }])
+    on('fs.read', (_, x, next) => {
+      const text = x.path === '/package.json' ? value : e.files[x.path.slice(1)]
+      if (x.path === '/package.json' && text === undefined) throw new Error('EACCES')
+      return text === undefined ? next(x) : { value: text }
+    })
+    await start($)
+    await $.tool.call({ tool: 'Bash', command: 'node rewrite.mjs' })
+    await clock.settle()
+    const block = (await $.classic.Stop({ ...STOP })).block ?? ''
+    expect(block).toContain(UNCHECKED)
+    expect(block).not.toContain('package.json')
+  })
+}

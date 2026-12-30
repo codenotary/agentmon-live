@@ -14,7 +14,7 @@ const COMMENT = /^\s*(?:\/\/|#(?!\[)|\*)/
 
 const KEEP_LINES = 5
 const LINE_ROOM = 160
-const KEEP_FILES = 20
+export const KEEP_FILES = 20
 
 const codeLines = (text: string) => text.split('\n').map(line => line.trim()).filter(line => line && !COMMENT.test(line))
 const isAssert = (line: string) => line.search(ASSERT) >= 0
@@ -115,7 +115,7 @@ function testHead(path: string): RegExp | undefined {
   return /\.[cm]?[jt]sx?$/.test(path) ? JS_TEST : /\.py$/.test(path) ? PY_TEST : undefined
 }
 
-const indentOf = (text: string) => text.search(/\S/)
+export const indentOf = (text: string) => text.search(/\S/)
 const TEST_START = /^\s*(?:(?:[xf]?it|x?test|specify)[.(]|(?:async\s+)?def\s+test|func\s+(?:Test|Fuzz|Example)|#\[(?:\w+::)*test\b)/
 const PARAMETRIZED = /^\s*(?:(?:[xf]?it|x?test|specify)(?:\.\w+)*\.each\b|@pytest\.mark\.parametrize\b)/
 
@@ -217,7 +217,7 @@ export function testsHeld(test: DeletedTest, lines: readonly string[]): number {
   return test.isQuoted ? lines.filter(l => !COMMENT.test(l)).length : headsIn(testHead(test.path)!, lines).filter(h => h.name === test.name).length
 }
 
-const KEEP_DELETED = 10
+export const KEEP_DELETED = 10
 const callsOf = (line: string) => (line.match(/[\w.]+(?=\()/g) ?? []).join(' ')
 const addedLines = (diff: string) => diff.split('\n').filter(l => /^\+(?!\+\+)/.test(l)).map(l => l.slice(1).trim())
 
@@ -369,7 +369,7 @@ export function codeGone(diff: string): (test: DeletedTest) => boolean {
   return test => [...test.body.join('\n').matchAll(/\b([A-Za-z_]\w*)\s*\(|<([A-Za-z_]\w*)/g)].some(m => gone.has(m[1] ?? m[2]!))
 }
 
-const LINE_MAX = 500
+export const LINE_MAX = 500
 const MAX_OPEN = 20
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
 // Wider than ASSERT on purpose: whatever may check keeps a test out of the list.
@@ -414,7 +414,7 @@ function lostOf(gone: readonly string[], body: readonly string[]): string[] {
 }
 
 // Each run of removed lines by the line of the current file it sat before, and the lines the diff added; stale when `file` does not read as the diff says.
-function sides(part: string, file?: readonly string[]) {
+export function sides(part: string, file?: readonly string[]) {
   const runs = new Map<number, string[]>()
   const added = new Set<number>()
   let n = 0
