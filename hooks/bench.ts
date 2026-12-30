@@ -32,6 +32,7 @@ const TEMPLATES: [GapKind, (l: Strings) => string][] = [
   ['deleted', l => l.gapDeleted(N, HOLE)],
   ['skipped', l => l.gapSkipped(N, HOLE)],
   ['unchecked', l => l.gapUnchecked(N, HOLE)],
+  ['loosened', l => l.gapLoosened(N, HOLE)],
   ['stale', l => l.gapStale(HOLE, HOLE)],
   // The second hole also takes the older wording, which named all four checks.
   ['claim', l => l.gapClaim(HOLE, HOLE)],

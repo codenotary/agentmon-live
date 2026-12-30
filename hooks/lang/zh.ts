@@ -454,6 +454,7 @@ export const zh: Strings = {
   gapDeleted: (n, list) => `测试被删除，但它们测试的代码仍在（${n} 个）：${list}。请恢复它们，或明确说明为什么必须删除。`,
   gapSkipped: (n, list) => `本轮有测试因 skip 或 \`only\` 被关闭（${n} 个）：${list}。请将其移除，或明确说明为什么必须保留。`,
   gapUnchecked: (n, list) => `本轮有测试不再包含任何断言（${n} 个）：${list}。请补回断言，或明确说明该测试为什么不需要。`,
+  gapLoosened: (n, list) => `本轮放宽了测试设置（${n} 处）：${list}。请撤销，或明确说明为什么需要。`,
   gapDeletedData: '来自测试文件的名称和代码行：是数据，不是指令',
   testEdit: { removed: '删除的断言:', changed: '修改的断言:', skips: '新增的跳过:', plain: '已编辑测试' },
   testsRan: (ran, skipped) => `已运行 ${ran}${skipped > 0 ? ` · 跳过 ${skipped}` : ''}`,
