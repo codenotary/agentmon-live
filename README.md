@@ -278,15 +278,16 @@ AgentMon Live is a mod: code that runs inside Claude Code. This is all of what i
 
 **Programs it runs**, each as a fixed argument list, never through a shell:
 
-- `git`, in the session's folder: to read the branch, the changed files, what is ignored and where the branch stands against its base. With `gitFetch: true` it also fetches the base branch, without asking for credentials.
+- `git`, in the session's folder: to read the branch, the changed files, what is ignored, when a file was last committed, the names of the repository's own config keys, and where the branch stands against its base, and to search tracked files. With `gitFetch: true` it also fetches the base branch, without asking for credentials.
 - `node server/web.mjs`, the web view's own server from this plugin's folder: to start it if it is not running, and to open the page in your browser.
 - `find`, only under AgentMon's debug folder: to delete debug logs older than 7 days.
-- `tail`, on a Claude Code transcript too large to read whole: to learn from its last 4 MB.
+- `tail` and `grep`, on this project's Claude Code transcripts: to learn from the last 4 MB of one too large to read whole, and to count a session's compactions.
 
 **Files it writes**, under your Claude config folder (`~/.claude/agentmon-live/`) but for the last one, and nowhere in your project:
 
 - `debug/<day>/<session>.log`: the session's events, for a bug report. `debugLog: off` writes none.
 - `work/<project>.json`: session counts per project, for the Review page.
+- `edits/`: which session last edited which file (the path hashed) and when, to warn when two sessions side by side edit the same file.
 - `history/`: the last state of the five most recent sessions, written by the server.
 - `<session>.json` in the folder `AGENTMON_SPOOL` names, or in `/var/lib/agentmon-live/spool` if that exists: the session's snapshot, for a session in a VM or a container. Without either, none is written.
 
