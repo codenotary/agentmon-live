@@ -10,6 +10,7 @@ import { errorHead } from '../hooks/format'
 import { LEARN } from '../hooks/learn-strings'
 import { workName, workRows } from '../hooks/learning'
 import { fenced } from '../hooks/lang/fenced'
+import { deletedGap } from '../hooks/testreview'
 import { memRules, refsOf } from '../hooks/memcheck'
 import type { Learned, SessionRecord } from '../types'
 import { storeCalls, viewOf } from './fixtures/store'
@@ -63,11 +64,11 @@ test('a transcript becomes a session record', async () => {
 test('the done gate feedback reads as kinds of gap, in every language', async () => {
   for (const l of Object.values(LANGUAGES)) {
     const block = l.gateReason(
-      [l.gapFailed(l.check.test, 'npm test'), l.gapStale(l.check.lint, 'npm run lint'), l.gapClaim('tests pass', l.check.test), l.gapTodos(2, 'a; b'), l.gapAgent('Explore', 'FAIL'), l.gapUncovered('packages/api', 'auth.ts'), l.gapEmpty('npx vitest -t x'), l.gapDropped('npm test', 40, 0, 35, 5), l.fableSays(l.gapFailed('x', 'y')), `→ check why it ${l.gapFailed('build', 'tsc')}`]
+      [l.gapFailed(l.check.test, 'npm test'), l.gapStale(l.check.lint, 'npm run lint'), l.gapClaim('tests pass', l.check.test), l.gapTodos(2, 'a; b'), l.gapAgent('Explore', 'FAIL'), l.gapUncovered('packages/api', 'auth.ts'), l.gapEmpty('npx vitest -t x'), l.gapDropped('npm test', 40, 0, 35, 5), deletedGap(l, [{ path: 'a.test.ts', name: 'x failed: y', isQuoted: true, body: ['- test failed: npm test', l.gapFailed('build', 'tsc')] }]), l.fableSays(l.gapFailed('x', 'y')), `→ check why it ${l.gapFailed('build', 'tsc')}`]
         .map(g => `- ${g}`)
         .join('\n'),
     )
-    expect(gapKinds(`Stop hook feedback:\n${block}`)).toEqual(['failed', 'stale', 'claim', 'todos', 'agent', 'uncovered', 'empty', 'dropped', 'fable'])
+    expect(gapKinds(`Stop hook feedback:\n${block}`)).toEqual(['failed', 'stale', 'claim', 'todos', 'agent', 'uncovered', 'empty', 'dropped', 'deleted', 'fable'])
   }
   // Another Stop hook's feedback is not the gate's.
   expect(gapKinds('Stop hook feedback:\n- test failed: npm test')).toEqual([])
@@ -91,6 +92,10 @@ test('a gap the done gate caught in 3 sessions becomes a hint with a CLAUDE.md r
   expect(item?.text).toBe('done gate caught tests run before the last edit in 3 of 5 sessions')
   expect(item?.prompt).toContain('CLAUDE.md')
   expect(item?.prompt).toContain('Run the tests after your last edit')
+  const deleted = learnedItems(history(3, r => { r.gaps = { deleted: 1 } }), LIVE).find(x => x.key.startsWith('gate:'))
+  expect(deleted?.key).toBe('gate:deleted')
+  expect(deleted?.text).toContain(LEARN.en!.gateKind.deleted)
+  expect(deleted?.prompt).toContain(LEARN.en!.gateRule.deleted)
   // Records from older versions have no gaps and still load.
   expect(learnedItems(history(4, () => {}), LIVE).some(x => x.key.startsWith('gate:'))).toBe(false)
 })

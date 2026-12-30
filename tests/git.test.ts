@@ -1,7 +1,8 @@
+import type { EngineInterface } from 'claude-code'
 import type { TestBody } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { overlap, parseCounts, repoRoot } from '../hooks/git'
+import { diffSince, grepLines, overlap, parseCounts, repoRoot, workState } from '../hooks/git'
 import { focusList } from '../hooks/insights'
 import { EMPTY_INSIGHTS } from '../hooks/state'
 import { settingsWith } from './options-helper'
@@ -125,4 +126,67 @@ test('a repo whose config could name a program gets no fetch and no status, and 
   await $.turn.start({ text: 'Fix it', turnId: 't1' })
   await clock.settle()
   expect(runs.filter(c => / status | diff HEAD /.test(c))).toEqual([])
+})
+
+// Answers each git call by the first key its command line holds; `calls` gets every argv.
+function gitSays(calls: string[][], answers: Record<string, { exitCode?: number; stdout?: string; isStdoutTruncated?: boolean }>) {
+  const run = async (argv: string[]) => {
+    calls.push(argv)
+    const a = Object.entries(answers).find(([key]) => argv.join(' ').includes(key))?.[1]
+    return { exitCode: 0, stdout: '', isStdoutTruncated: false, ...a }
+  }
+  return { process: { run } } as unknown as EngineInterface
+}
+const at = (head: string, diff = '') => ({ head, text: diff, diff })
+
+test('the same head needs no git call', async () => {
+  const calls: string[][] = []
+  const $ = gitSays(calls, {})
+  expect(await diffSince($, '/r', at('c1', 'old'), at('c1', 'new'))).toBe('new')
+  expect(calls).toEqual([])
+})
+
+test("a moved head is read against the prompt's commit when only commits moved it", async () => {
+  const $ = gitSays([], { 'log -g': { stdout: 'c3 commit: more\nc2 commit (amend): x\nc1 checkout: moving from main to feat\n' }, 'diff c1 --relative': { stdout: 'since c1' } })
+  expect(await diffSince($, '/r', at('c1'), at('c3'))).toBe('since c1')
+})
+
+for (const [name, log] of [['a pull', 'c2 pull: Fast-forward\nc1 commit: x'], ['a checkout', 'c2 checkout: moving from a to b\nc1 commit: x'], ['a missing reflog', 'c2 commit: x']] as const) {
+  test(`${name} gives nothing`, async () => {
+    const calls: string[][] = []
+    const $ = gitSays(calls, { 'log -g': { stdout: log } })
+    expect(await diffSince($, '/r', at('c1'), at('c2'))).toBeUndefined()
+    expect(calls.some(c => c.includes('diff'))).toBe(false)
+  })
+}
+
+test('a diff cut short gives nothing', async () => {
+  const $ = gitSays([], { 'log -g': { stdout: 'c2 commit: y\nc1 commit: x' }, 'diff c1': { stdout: 'half', isStdoutTruncated: true } })
+  expect(await diffSince($, '/r', at('c1'), at('c2'))).toBeUndefined()
+})
+
+test('grep takes each pattern as fixed text', async () => {
+  const calls: string[][] = []
+  const $ = gitSays(calls, { none: { exitCode: 1 }, both: { stdout: 'a\nb\n' }, broken: { exitCode: 128 }, long: { stdout: 'a\n', isStdoutTruncated: true } })
+  await grepLines($, '/r', ['-x', "'a b'"], false)
+  expect(calls[0]!.slice(0, 17)).toEqual(['git', '--no-optional-locks', 'grep', '-h', '-I', '-F', '--no-color', '--no-line-number', '--no-column', '--untracked', '--no-recurse-submodules', '-e', '-x', '-e', "'a b'", '--', '.'])
+  expect(await grepLines($, '/r', ['none'], true)).toEqual([])
+  expect(calls[1]!.join(' ')).toContain(' -w -B4 ')
+  expect(await grepLines($, '/r', ['both'], true)).toEqual(['a', 'b'])
+  await grepLines($, '/r', ['x'], false, 'c1')
+  expect(calls.at(-1)!.join(' ')).toContain(' -e x c1 -- .')
+  expect(calls.at(-1)).not.toContain('--untracked')
+  expect(await grepLines($, '/r', ['broken'], true)).toBeUndefined()
+  expect(await grepLines($, '/r', ['long'], true)).toBeUndefined()
+})
+
+test('a grep that cannot run gives nothing', async () => {
+  const $ = { process: { run: async () => { throw new Error('ENOENT') } } } as unknown as EngineInterface
+  expect(await grepLines($, '/r', ['x'], true)).toBeUndefined()
+})
+
+test("the diffs name files with git's usual prefixes, whatever the user's config says", async () => {
+  const calls: string[][] = []
+  await workState(gitSays(calls, {}), '/r')
+  expect(calls.find(c => c.includes('diff'))).toEqual(expect.arrayContaining(['--src-prefix=a/', '--dst-prefix=b/']))
 })

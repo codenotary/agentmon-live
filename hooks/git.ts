@@ -55,18 +55,44 @@ export async function readBase($: EngineInterface, cwd: string, fetch: boolean):
 // The commit and what tracked files differ from it, docs left out (untracked build or test output is no edit): compared at a turn's start and end to see edits no edit tool made.
 export type WorkState = { head: string; text: string; diff: string }
 const NOT_DOCS = ['.', ...DOC_TYPES.map(x => `:!*.${x}`)]
+const DIFF_ARGS = ['--relative', '--src-prefix=a/', '--dst-prefix=b/', '--no-ext-diff', '--no-color', '--ignore-submodules=all', '--', ...NOT_DOCS]
 
 // Undefined when it cannot say: no repo, a repo not safe to ask, no commit, a timeout, or more output than the host hands over. No optional locks: a status must not get in the way of Claude's own git. No submodules: git would obey their config, which nobody checked.
 export async function workState($: EngineInterface, cwd: string): Promise<WorkState | undefined> {
   if (!(await isPlainRepo($, cwd))) return undefined
   const run = (args: string[]) => $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 3000 })
-  const [head, status, diff] = await Promise.all([run(['rev-parse', 'HEAD']), run(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all', '--', ...NOT_DOCS]), run(['diff', 'HEAD', '--relative', '--no-ext-diff', '--no-color', '--ignore-submodules=all', '--', ...NOT_DOCS])])
+  const [head, status, diff] = await Promise.all([run(['rev-parse', 'HEAD']), run(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all', '--', ...NOT_DOCS]), run(['diff', 'HEAD', ...DIFF_ARGS])])
   if ([head, status, diff].some(r => r.exitCode !== 0 || r.isStdoutTruncated)) return undefined
   return { head: head.stdout.trim(), text: `${status.stdout}\n${diff.stdout}`, diff: diff.stdout }
 }
 
 // A new commit moves the diff without any edit: that says nothing.
 export const isWorkChanged = (a: WorkState | undefined, b: WorkState | undefined): b is WorkState => a !== undefined && b !== undefined && a.head === b.head && a.text !== b.text
+
+const COMMIT_MOVE = /^commit(?: \(amend\))?: /
+const REFLOG_ROOM = 50
+
+// What the work tree differs in from the prompt's commit. Once the head moved, only when nothing but commits moved it: a pull or a checkout is not the turn's work.
+// `now` came from `workState`, so the repo was just found safe to ask.
+// shortcut: the newest 50 reflog entries, and a stash pop, a `git checkout <ref> -- file` or someone else's edit in the folder reads as the turn's; upgrade when turns commit more often or that misleads.
+export async function diffSince($: EngineInterface, cwd: string, before: WorkState, now: WorkState): Promise<string | undefined> {
+  if (before.head === now.head) return now.diff
+  const run = (args: string[]) => $.process.run(['git', '--no-optional-locks', ...args], { cwd, timeoutMs: 3000 })
+  const log = await run(['log', '-g', `-n${REFLOG_ROOM}`, '--no-show-signature', '--format=%H %gs', 'HEAD'])
+  if (log.exitCode !== 0) return undefined
+  const moves = log.stdout.split('\n').filter(Boolean)
+  const at = moves.findIndex(m => m.startsWith(`${before.head} `))
+  if (at < 0 || !moves.slice(0, at).every(m => COMMIT_MOVE.test(m.slice(m.indexOf(' ') + 1)))) return undefined
+  const diff = await run(['diff', before.head, ...DIFF_ARGS])
+  return diff.exitCode === 0 && !diff.isStdoutTruncated ? diff.stdout : undefined
+}
+
+// The lines under `cwd`, as they are or in the commit `ref`, that hold one of the fixed strings, docs left out; undefined when git cannot say. `-e` takes a pattern that starts with a dash. A word comes with the lines above it, where Rust marks a test.
+export async function grepLines($: EngineInterface, cwd: string, patterns: readonly string[], isWord: boolean, ref?: string): Promise<string[] | undefined> {
+  const r = await $.process.run(['git', '--no-optional-locks', 'grep', '-h', '-I', '-F', '--no-color', '--no-line-number', '--no-column', ...(isWord ? ['-w', '-B4'] : []), ...(ref ? [] : ['--untracked']), '--no-recurse-submodules', ...patterns.flatMap(p => ['-e', p]), ...(ref ? [ref] : []), '--', ...NOT_DOCS], { cwd, timeoutMs: 3000 }).catch(() => undefined)
+  if (r?.exitCode === 1) return []
+  return r?.exitCode === 0 && !r.isStdoutTruncated ? r.stdout.split('\n').filter(Boolean) : undefined
+}
 
 const MAX_DIRTY = 500
 // A repo's own config can name programs that git runs in `status`, `diff` and `fetch`; Claude Code turns some off for a mod's git (hooks, fsmonitor, gpg), not all (a filter, ssh, uploadpack), and a command may have entered a downloaded one: these keys name none.
@@ -100,7 +126,7 @@ export async function shellChanges($: EngineInterface, cwd: string, from: number
 
 // Each file's part of a `git diff --relative`, by its path in the session folder.
 // shortcut: a path git quotes (spaces, non-ASCII) has no part here, so the edit counts but its name is missing; upgrade when such names matter.
-function partsByFile(diff: string): Map<string, string> {
+export function partsByFile(diff: string): Map<string, string> {
   return new Map(diff.split(/^(?=diff --git )/m).flatMap(part => {
     const path = part.match(/^diff --git a\/(.+?) b\//)?.[1]
     return path === undefined ? [] : [[path, part] as const]

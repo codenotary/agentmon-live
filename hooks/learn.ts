@@ -23,7 +23,7 @@ export const HABIT_BIG = 4
 export const ENVELOPE_MARGIN = 1.25
 export const ENVELOPE_MIN_SAMPLES = 5
 export const ENVELOPE_MIN_CALLS = 10
-const GAP_KINDS: readonly GapKind[] = ['failed', 'stale', 'claim', 'todos', 'agent', 'fable', 'uncovered', 'empty', 'dropped']
+const GAP_KINDS: readonly GapKind[] = ['failed', 'stale', 'claim', 'todos', 'agent', 'fable', 'uncovered', 'empty', 'dropped', 'deleted']
 // Suggest a plan this far below where past sessions compacted; with no history, at this share of the window.
 export const CTX_MARGIN = 0.9
 export const CTX_FALLBACK = 0.7

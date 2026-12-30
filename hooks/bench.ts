@@ -29,6 +29,7 @@ const gapPattern = (s: string) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g
 const TEMPLATES: [GapKind, (l: Strings) => string][] = [
   ['fable', l => l.fableSays(HOLE)],
   ['agent', l => l.gapAgent(HOLE, HOLE)],
+  ['deleted', l => l.gapDeleted(N, HOLE)],
   ['stale', l => l.gapStale(HOLE, HOLE)],
   // The second hole also takes the older wording, which named all four checks.
   ['claim', l => l.gapClaim(HOLE, HOLE)],

@@ -92,7 +92,7 @@ export type SessionRecord = {
   errAt?: Record<string, string>
 }
 
-export type GapKind = 'failed' | 'stale' | 'claim' | 'todos' | 'agent' | 'fable' | 'uncovered' | 'empty' | 'dropped'
+export type GapKind = 'failed' | 'stale' | 'claim' | 'todos' | 'agent' | 'fable' | 'uncovered' | 'empty' | 'dropped' | 'deleted'
 
 // What one session's work came to, for `/agentmon bench`: `mod` when AgentMon Live ran in it, `live` when recorded as it ran (not read back from a transcript).
 // Turn counts are per prompt: a turn the done gate sent back is the same prompt. `turnMs` holds the durations of prompts that used tools.

@@ -19,7 +19,7 @@
 [![All sessions: a map of six sessions with points running to the tools they use, calls a minute, who needs you, where the work goes and each session's cost](docs/web/fleet.gif)](#all-sessions)
 
 - **All sessions** is the first thing the web view shows: every running session on a live map, the ones waiting for you in amber, failing calls in coral, each session's cost running like a meter, and sound if you want it.
-- **Done gate** sends Claude Code back when checks fail, results predate the last edit, or no tests ran.
+- **Done gate** sends Claude Code back when checks fail, results predate the last edit, no tests ran, or a test was deleted while its code stayed.
 - **Replay** plays back a turn as a short scene: the files Claude opened, the commands it ran, the subagents it started and the test result.
 - **Review** turns your Git history into a project story, a month or the whole year as **2026 Wrapped**. Choose **Share image** to save a summary without costs.
 
