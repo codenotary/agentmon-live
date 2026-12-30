@@ -104,3 +104,7 @@ Captures land in `tests/pane-snaps/<scenario>/`: `<name>.txt` (whole screen), `<
 Each run costs a few calls on the cheap model. Needs `tmux` and `python3`.
 
 To add a language, add `hooks/lang/<code>.ts` exporting a `Strings` block, and register it in `LANGUAGES` in `hooks/i18n.ts` (the `Strings` type lists every key) and its code to the `language` options in `.claude-plugin/plugin.json`.
+
+## The plugin directory
+
+Anthropic's plugin directory scans every file beside `.claude-plugin/plugin.json`, so it reads the `directory` branch, not `main`. After each green push to `main`, the `directory` job in `.github/workflows/test.yml` runs `node scripts/directory-export.mjs <out dir>` and commits the result there: `.claude-plugin/`, `hooks/`, `server/`, `skills/`, `types/`, the license, the README with its pictures, and the one fixture `server/view-check.mjs` reads. README links to anything else are rewritten to the repository. Never commit to that branch by hand. When the mod or the server starts to read a file outside those folders, add it to `KEEP` in the script; `tests/web/directory.test.mjs` fails on an import or a README picture the export lacks.
