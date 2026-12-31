@@ -10,7 +10,7 @@ const COMMAND = /^\s*"[^"]+":\s*"(.*)",?\s*$|^\s*(?:-\s+)?(?:(?:run|script|comma
 const ADDOPTS = /^\s*addopts\s*=\s*/
 const LEFT_OUT = /(?<![\w-])(?:(?:--ignore(?:-glob)?|--deselect|--exclude|--testPathIgnorePatterns|-skip|-k)(?:=|\s+)(?:\\?"[^"]*"|'[^']*'|[^\s"']+)|-m(?:=|\s+)(?:\\?"not [^"]*"|'not [^']*'))/g
 // After a test command, past any pipe: its failure turned into success.
-const IGNORED = /^(?:\s*\|(?!\|)[^|&;]*)*?\s*(\|\|\s*(?:(?:true|:|exit\s+0)(?=\s*(?:$|[;&)"'`\\]))|echo\b[^|&;]*$)|;\s*true(?=\s*(?:$|[;&)"'`\\])))/
+const IGNORED = /^\s*(?:\|(?!\|)[^|&;]*)*(\|\|\s*(?:(?:true|:|exit\s+0)(?=\s*(?:$|[;&)"'`\\]))|echo\b[^|&;]*$)|;\s*true(?=\s*(?:$|[;&)"'`\\])))/
 const OFF = /^\s*(?:-\s+)?(?:(?:continue-on-error|allow_failure):\s*["']?true|if:\s*["']?(?:false|\$\{\{\s*false\s*\}\}))["']?\s*(?:#.*)?$/
 const BAR = /(fail[-_]under|(?<![\w-])["']?(?:branches|functions|lines|statements)["']?\s*:)[\s=:]*(-?\d+(?:\.\d+)?)/g
 const VAGUE = /^(?:tests?|specs?|.{1,2})$/
